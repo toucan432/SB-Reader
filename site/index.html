@@ -45,18 +45,9 @@
     font: 16px/1.6 var(--font);
     -webkit-font-smoothing: antialiased;
     background-color: var(--bg);
-    /* engineering dot matrix: one 1px dot every 22px, barely above the base */
-    background-image: radial-gradient(circle at 1px 1px, rgba(255,255,255,.055) 1px, transparent 0);
+    /* faint dot matrix, like a cutting mat; no glow or vignette on top */
+    background-image: radial-gradient(circle at 1px 1px, rgba(255,255,255,.045) 1px, transparent 0);
     background-size: 22px 22px;
-  }
-  /* matte vignette so the centre column and screenshots sit forward */
-  body::before {
-    content: "";
-    position: fixed;
-    inset: 0;
-    z-index: -1;
-    pointer-events: none;
-    background: radial-gradient(ellipse 90% 70% at 50% 30%, rgba(30,30,30,0) 0%, rgba(17,17,17,.75) 100%);
   }
   a { color: var(--link); text-decoration: none; }
   a:hover { text-decoration: underline; text-underline-offset: 3px; }
@@ -85,9 +76,8 @@
 
   /* hero */
   .hero { padding: 56px 0 0; }
-  .release { display: inline-flex; align-items: center; gap: 10px; margin-bottom: 22px; padding: 5px 12px 5px 5px; border: 1px solid var(--line); border-radius: var(--r); background: var(--panel); color: var(--body); font-size: 13.5px; }
-  .release:hover { border-color: var(--line-2); text-decoration: none; color: var(--text); }
-  .release b { background: var(--accent); color: #fff; font-weight: 600; font-size: 12px; padding: 2px 8px; border-radius: 3px; }
+  .release { display: inline-block; margin-bottom: 18px; font-size: 14px; color: var(--muted); }
+  .release a { color: var(--link); }
   .hero h1 { font-size: clamp(32px, 5vw, 52px); line-height: 1.08; font-weight: 700; max-width: 820px; letter-spacing: -.025em; }
   .hero .lead { font-size: 18px; color: var(--body); max-width: 720px; margin: 18px 0 26px; }
   .actions { display: flex; gap: 10px; flex-wrap: wrap; }
@@ -101,33 +91,49 @@
   .tabs button:hover { color: var(--text); }
   .tabs button[aria-selected="true"] { color: var(--text); border-bottom-color: var(--accent); }
   .shot { padding: 10px; margin: 0; }
-  .shot img { width: 100%; border-radius: 2px; background: #202020; aspect-ratio: 1422 / 754; }
+  .shot a { display: block; }
+  .shot img { width: 100%; border-radius: 2px; background: #202020; }
   .shot figcaption { font-size: 13.5px; color: var(--muted); padding: 10px 2px 2px; }
+  .tap { display: none; }
 
   /* sections */
-  section { padding: 72px 0 0; }
-  .eyebrow { font-size: 13px; font-weight: 650; color: var(--link); text-transform: uppercase; letter-spacing: .08em; margin: 0 0 8px; }
-  h2 { font-size: clamp(26px, 3.2vw, 34px); line-height: 1.15; font-weight: 700; margin-bottom: 24px; letter-spacing: -.02em; }
+  section { padding: 76px 0 0; }
+  h2 { font-size: clamp(24px, 3vw, 30px); line-height: 1.2; font-weight: 700; margin-bottom: 8px; letter-spacing: -.015em; }
+  .sub { margin: 0 0 26px; color: var(--muted); max-width: 640px; }
 
-  .grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
-  .card { background: var(--panel); border: 1px solid var(--line); border-radius: var(--r); padding: 22px 24px; }
-  .card h3 { font-size: 17px; font-weight: 650; margin-bottom: 6px; display: flex; align-items: center; gap: 10px; }
-  .card h3 svg { width: 18px; height: 18px; color: var(--link); flex: none; }
-  .card p { margin: 0; }
+  /* features: plain two-column list, no boxes or icons */
+  .feats { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 48px; border-top: 1px solid var(--line); }
+  .feat { padding: 20px 0 22px; border-bottom: 1px solid var(--line); }
+  .feat h3 { font-size: 17px; font-weight: 650; margin-bottom: 6px; }
+  .feat p { margin: 0; }
 
-  .steps { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; counter-reset: s; }
-  .step { position: relative; }
-  .step::before { counter-increment: s; content: counter(s); display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 24px; border-radius: var(--r); background: var(--panel-2); border: 1px solid var(--line-2); color: var(--text); font-size: 13px; font-weight: 650; margin-bottom: 12px; }
-  .step p + p { margin-top: 10px; }
-  .note { font-size: 14px; color: var(--muted); border-left: 2px solid var(--line-2); padding-left: 10px; }
+  /* readout: what one real scan returned */
+  .readout { margin-top: 36px; display: grid; grid-template-columns: 1fr minmax(0, 340px); gap: 40px; align-items: start; }
+  .readout h3 { font-size: 17px; margin-bottom: 6px; }
+  .readout p { margin: 0 0 10px; }
+  .spec { font: 14px/1.5 Consolas, "Cascadia Mono", ui-monospace, monospace; background: var(--panel); border: 1px solid var(--line); border-radius: var(--r); padding: 14px 16px; }
+  .spec div { display: flex; justify-content: space-between; gap: 16px; padding: 3px 0; }
+  .spec span { color: var(--muted); }
+  .spec b { color: var(--text); font-weight: 400; white-space: nowrap; }
+  .spec .good { color: var(--ok); }
+
+  /* setup: numbered list with numbers in the margin */
+  .steps { list-style: none; margin: 0; padding: 0; counter-reset: s; max-width: 760px; }
+  .steps li { counter-increment: s; position: relative; padding: 0 0 26px 48px; }
+  .steps li::before { content: counter(s); position: absolute; left: 0; top: -1px; width: 30px; height: 30px; display: grid; place-items: center; border: 1px solid var(--line-2); border-radius: 50%; color: var(--text); font-weight: 650; font-size: 14px; }
+  .steps li:not(:last-child)::after { content: ""; position: absolute; left: 15px; top: 36px; bottom: 6px; width: 1px; background: var(--line); }
+  .steps h3 { font-size: 17px; font-weight: 650; margin-bottom: 4px; }
+  .steps p { margin: 0; }
+  .steps p + p { margin-top: 8px; }
+  .note { font-size: 14px; color: var(--muted); }
   .k { font-size: 13.5px; background: var(--panel-2); border: 1px solid var(--line-2); border-radius: 3px; padding: 0 5px; color: var(--text); white-space: nowrap; }
 
   .table { border: 1px solid var(--line); border-radius: var(--r); overflow: hidden; background: var(--panel); }
   table { width: 100%; border-collapse: collapse; font-size: 15px; }
   th, td { text-align: left; padding: 12px 18px; border-bottom: 1px solid var(--line); }
   tr:last-child td { border-bottom: 0; }
-  th { background: var(--panel-2); font-size: 12.5px; font-weight: 650; color: var(--muted); text-transform: uppercase; letter-spacing: .06em; }
-  tbody th { background: none; font-size: 15px; text-transform: none; letter-spacing: 0; color: var(--text); font-weight: 600; }
+  th { background: var(--panel-2); font-size: 14px; font-weight: 600; color: var(--muted); }
+  tbody th { background: none; font-size: 15px; color: var(--text); }
   .yes { color: var(--ok); }
 
   .faq { border: 1px solid var(--line); border-radius: var(--r); background: var(--panel); max-width: 860px; }
@@ -143,29 +149,33 @@
   code { font: 13.5px Consolas, "Cascadia Mono", monospace; background: #1a1a1a; border: 1px solid var(--line); border-radius: 3px; padding: 1px 6px; color: var(--text); }
 
   /* footer */
-  footer { margin-top: 80px; background: #191919; border-top: 1px solid var(--line); font-size: 14px; color: var(--muted); }
-  footer .cols { display: grid; grid-template-columns: 2fr 1fr 1fr; gap: 32px; padding: 40px 0 28px; }
-  footer h3 { color: var(--text); font-size: 13px; text-transform: uppercase; letter-spacing: .06em; margin: 0 0 10px; font-weight: 650; }
-  footer ul { list-style: none; margin: 0; padding: 0; }
-  footer li { margin: 6px 0; }
-  footer a { color: var(--muted); }
+  footer { margin-top: 88px; border-top: 1px solid var(--line); font-size: 14px; color: var(--muted); }
+  footer .wrap { padding-top: 22px; padding-bottom: 30px; display: flex; justify-content: space-between; align-items: baseline; flex-wrap: wrap; gap: 10px 24px; }
+  footer p { margin: 0; }
+  footer .links { display: flex; flex-wrap: wrap; gap: 6px 18px; }
+  footer a { color: var(--muted); text-decoration: underline; text-decoration-color: var(--line-2); text-underline-offset: 3px; }
   footer a:hover { color: var(--text); }
-  footer .brand { margin-bottom: 10px; }
-  footer .base { border-top: 1px solid var(--line); padding: 16px 0 28px; display: flex; justify-content: space-between; flex-wrap: wrap; gap: 10px; }
 
   @media (max-width: 860px) {
     nav { display: none; }
-    .grid, .steps { grid-template-columns: 1fr; }
-    footer .cols { grid-template-columns: 1fr 1fr; }
-    footer .cols > div:first-child { grid-column: 1 / -1; }
+    .feats { grid-template-columns: 1fr; }
+    .readout { grid-template-columns: 1fr; gap: 18px; }
+  }
+  @media (max-width: 600px) {
+    .tap { display: inline; }
+    .viewer { margin-top: 30px; }
+    .shot { padding: 8px; }
   }
   @media (max-width: 480px) {
     .wrap { padding: 0 16px; }
-    .hero { padding-top: 36px; }
+    .hero { padding-top: 32px; }
+    .hero .lead { font-size: 16.5px; }
     .hide-xs { display: none; }
     .actions .btn { flex: 1; }
     th, td { padding: 10px 12px; }
-    .shot { padding: 6px; }
+    table { font-size: 14px; }
+    section { padding-top: 60px; }
+    .spec { font-size: 13px; }
   }
   @media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
 </style>
@@ -191,7 +201,7 @@
 <main id="top">
   <div class="hero">
     <div class="wrap">
-      <a class="release" id="relLink" href="https://github.com/toucan432/SB-Reader/releases/latest"><b>Latest release</b><span id="relText">Release notes</span><span aria-hidden="true">&rarr;</span></a>
+      <p class="release">Latest release: <a id="relLink" href="https://github.com/toucan432/SB-Reader/releases/latest"><span id="relText">release notes</span></a></p>
       <h1>Fast battery and power diagnostics for the repair bench.</h1>
       <p class="lead">Reads OEM battery health, cycle count, first-use date and live charging telemetry from Samsung Galaxy and Google Pixel phones over USB or Wireless ADB.</p>
       <div class="actions">
@@ -214,24 +224,36 @@
           <button role="tab" id="t-report" aria-controls="p-report" aria-selected="false" tabindex="-1">Report</button>
         </div>
         <div role="tabpanel" id="p-overview" aria-labelledby="t-overview"><figure class="shot">
-          <img src="img/overview.png" width="1422" height="754" fetchpriority="high"
-               alt="Overview tab: Galaxy S25+ with 98% battery health, 490.46 charge cycles, charge level, storage, and phone model, firmware and Android version">
-          <figcaption>Overview: state of health, cycles, capacity, voltage, temperature and device details from one scan.</figcaption>
+          <a href="img/overview.png"><picture>
+            <source media="(max-width: 600px)" srcset="img/overview-m.png" width="687" height="439">
+            <img src="img/overview.png" width="1422" height="754" fetchpriority="high"
+                 alt="Overview tab: Galaxy S25+ with 98% battery health, 490.46 charge cycles, 4815 mAh capacity, voltage, temperature and charging status">
+          </picture></a>
+          <figcaption>Overview: health, cycles, capacity, voltage, temperature and phone details from one scan.<span class="tap"> Tap for the full window.</span></figcaption>
         </figure></div>
         <div role="tabpanel" id="p-live" aria-labelledby="t-live" hidden><figure class="shot">
-          <img src="img/live.png" width="1422" height="754" loading="lazy"
-               alt="Live tab: one-second graphs of power in watts, current in milliamps, battery temperature and voltage">
-          <figcaption>Live: power, current, temperature and voltage sampled every 1, 2 or 5 seconds.</figcaption>
+          <a href="img/live.png"><picture>
+            <source media="(max-width: 600px)" srcset="img/live-m.png" width="687" height="563">
+            <img src="img/live.png" width="1422" height="754" loading="lazy"
+                 alt="Live tab: one-second graphs of power in watts, current in milliamps, battery temperature and voltage">
+          </picture></a>
+          <figcaption>Live: power, current, temperature and voltage every 1, 2 or 5 seconds.<span class="tap"> Tap for the full window.</span></figcaption>
         </figure></div>
         <div role="tabpanel" id="p-performance" aria-labelledby="t-performance" hidden><figure class="shot">
-          <img src="img/performance.png" width="1422" height="754" loading="lazy"
-               alt="Performance tab: CPU load and memory usage graphs with a charge time estimate">
-          <figcaption>Performance: CPU load, memory use and a time-to-full or time-left estimate.</figcaption>
+          <a href="img/performance.png"><picture>
+            <source media="(max-width: 600px)" srcset="img/performance-m.png" width="687" height="563">
+            <img src="img/performance.png" width="1422" height="754" loading="lazy"
+                 alt="Performance tab: CPU load and memory usage graphs with a charge time estimate">
+          </picture></a>
+          <figcaption>Performance: CPU load, memory use and a time-to-full estimate.<span class="tap"> Tap for the full window.</span></figcaption>
         </figure></div>
         <div role="tabpanel" id="p-report" aria-labelledby="t-report" hidden><figure class="shot">
-          <img src="img/report.png" width="1422" height="754" loading="lazy"
-               alt="Log tab: saved diagnostic report with model, firmware, battery health 98% Excellent, 490.46 cycles and first-use date 2025-02-01">
-          <figcaption>Report: every scan is saved as a text report and added to a combined CSV.</figcaption>
+          <a href="img/report.png"><picture>
+            <source media="(max-width: 600px)" srcset="img/report-m.png" width="624" height="472">
+            <img src="img/report.png" width="1422" height="754" loading="lazy"
+                 alt="Log tab: saved diagnostic report with model, firmware, battery health 98% Excellent, 490.46 cycles and first-use date 2025-02-01">
+          </picture></a>
+          <figcaption>Report: each scan is saved as a text file and added to one CSV.<span class="tap"> Tap for the full window.</span></figcaption>
         </figure></div>
       </div>
     </div>
@@ -239,24 +261,41 @@
 
   <section id="features">
     <div class="wrap">
-      <p class="eyebrow">Features</p>
       <h2>What it reads</h2>
-      <div class="grid">
-        <div class="card">
-          <h3><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12h4l3-8 4 16 3-8h4"/></svg>Live Charging Telemetry</h3>
+      <p class="sub">Plug a phone in and the scan runs on its own. Nothing is installed on the phone.</p>
+      <div class="feats">
+        <div class="feat">
+          <h3>Live charging telemetry</h3>
           <p>Real-time wattage, current, voltage and temperature graphs to verify charging ports, cables and adapters.</p>
         </div>
-        <div class="card">
-          <h3><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="7" width="17" height="10" rx="1"/><path d="M22 11v2M6 10v4M10 10v4"/></svg>Battery Health and Cycles</h3>
+        <div class="feat">
+          <h3>Battery health and cycles</h3>
           <p>OEM state of health, cycle count, grade (Excellent, Normal, Fair, Replace) and first-use date.</p>
         </div>
-        <div class="card">
-          <h3><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 3H6a1 1 0 0 0-1 1v16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V8z"/><path d="M14 3v5h5M9 13h6M9 17h6"/></svg>Intake and Batch Logging</h3>
+        <div class="feat">
+          <h3>Intake and batch logging</h3>
           <p>Auto-scan on connect, a text report per device for customer records, and one combined CSV for batch repairs.</p>
         </div>
-        <div class="card">
-          <h3><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5a10 10 0 0 1 14 0M8.5 16a5 5 0 0 1 7 0"/><circle cx="12" cy="19.5" r=".8" fill="currentColor"/><path d="M12 3v3"/></svg>USB and Wireless ADB</h3>
+        <div class="feat">
+          <h3>USB and Wireless ADB</h3>
           <p>ADB tools are bundled. Android 11 and later can also connect over Wi-Fi by QR code or pairing code.</p>
+        </div>
+      </div>
+
+      <div class="readout">
+        <div>
+          <h3>A real scan, not a mockup</h3>
+          <p>These are the numbers SB-Reader pulled from a Galaxy S25+ during testing. Health and cycles are read from the phone's own battery data, not estimated.</p>
+          <p>Grades: 95% and up is Excellent, 85 to 94 Normal, 80 to 84 Fair, below 80 Replace.</p>
+        </div>
+        <div class="spec" role="group" aria-label="Sample scan results">
+          <div><span>Model</span><b>SM-S936U</b></div>
+          <div><span>Battery health</span><b class="good">98% Excellent</b></div>
+          <div><span>Charge cycles</span><b>490.46</b></div>
+          <div><span>Capacity</span><b>4815 mAh</b></div>
+          <div><span>First use</span><b>2025-02-01</b></div>
+          <div><span>Voltage</span><b>4.283 V</b></div>
+          <div><span>Android</span><b>17 (One UI 9.0)</b></div>
         </div>
       </div>
     </div>
@@ -264,31 +303,31 @@
 
   <section id="setup">
     <div class="wrap">
-      <p class="eyebrow">Setup</p>
-      <h2>Three steps, once per bench</h2>
-      <div class="steps">
-        <div class="card step">
+      <h2>Setup</h2>
+      <p class="sub">Once per bench PC, then once per phone.</p>
+      <ol class="steps">
+        <li>
           <h3>Run the MSI installer</h3>
           <p>ADB is included. Nothing else to install.</p>
           <p class="note">The installer isn't code-signed yet, so SmartScreen may show an unknown publisher warning. Click <b>More info</b> &gt; <b>Run anyway</b>. To check the file first, see <a href="#faq-verify">SHA-256 verification</a>.</p>
-        </div>
-        <div class="card step">
-          <h3>Enable USB debugging</h3>
+        </li>
+        <li>
+          <h3>Enable USB debugging on the phone</h3>
           <p>Tap <span class="k">Build number</span> 7 times in <span class="k">About phone</span>. On Samsung it is under <span class="k">About phone</span> &gt; <span class="k">Software information</span>.</p>
           <p>Then turn on <span class="k">USB debugging</span> in Developer options.</p>
-        </div>
-        <div class="card step">
-          <h3>Connect and authorize</h3>
-          <p>Plug in and tap <b>Allow</b> on the phone. The scan and live graphs start immediately.</p>
-        </div>
-      </div>
+        </li>
+        <li>
+          <h3>Plug in and tap Allow</h3>
+          <p>Accept the prompt on the phone. The scan and live graphs start right away.</p>
+        </li>
+      </ol>
     </div>
   </section>
 
   <section id="compatibility">
     <div class="wrap">
-      <p class="eyebrow">Compatibility</p>
       <h2>Supported phones</h2>
+      <p class="sub">Live readings work on any Android phone with USB debugging. Health and cycle data depend on what the maker exposes.</p>
       <div class="table">
         <table>
           <thead><tr><th scope="col">Phone</th><th scope="col">Health and cycles</th><th scope="col">Live readings</th></tr></thead>
@@ -304,8 +343,8 @@
 
   <section id="faq">
     <div class="wrap">
-      <p class="eyebrow">FAQ</p>
-      <h2>Technical questions</h2>
+      <h2>Questions from the bench</h2>
+      <p class="sub">Something else? <a href="https://github.com/toucan432/SB-Reader/issues">Open an issue on GitHub</a>.</p>
       <div class="faq">
         <details>
           <summary>Does it install anything on the phone?</summary>
@@ -337,34 +376,15 @@
 
 <footer>
   <div class="wrap">
-    <div class="cols">
-      <div>
-        <a class="brand" href="#top"><img src="img/logo.png" width="26" height="26" alt="" aria-hidden="true">SB-Reader</a>
-        <p style="margin:0;max-width:320px">Battery and power diagnostics for Samsung Galaxy and Google Pixel phones. Windows 10 and 11.</p>
-      </div>
-      <div>
-        <h3>Product</h3>
-        <ul>
-          <li><a href="#features">Features</a></li>
-          <li><a href="#setup">Setup</a></li>
-          <li><a href="#compatibility">Compatibility</a></li>
-          <li><a href="#faq">FAQ</a></li>
-        </ul>
-      </div>
-      <div>
-        <h3>Project</h3>
-        <ul>
-          <li><a class="dl-link" href="https://github.com/toucan432/SB-Reader/releases/latest">Download</a></li>
-          <li><a href="https://github.com/toucan432/SB-Reader/releases">Release notes</a></li>
-          <li><a href="https://github.com/toucan432/SB-Reader">Source code</a></li>
-          <li><a href="https://github.com/toucan432/SB-Reader/issues">Report a bug</a></li>
-          <li><a href="https://github.com/toucan432/SB-Reader/blob/main/LICENSE">License</a></li>
-        </ul>
-      </div>
-    </div>
-    <div class="base">
-      <span>&copy; 2026 Shayne Bulmer &middot; MIT License</span>
-      <span id="footVer"></span>
+    <p>SB-Reader by Shayne Bulmer, &copy; 2026. MIT License. <span id="footVer"></span></p>
+    <div class="links">
+      <a href="#features">Features</a>
+      <a href="#setup">Setup</a>
+      <a href="#compatibility">Compatibility</a>
+      <a href="#faq">FAQ</a>
+      <a href="https://github.com/toucan432/SB-Reader/releases">Release notes</a>
+      <a href="https://github.com/toucan432/SB-Reader">Source code</a>
+      <a href="https://github.com/toucan432/SB-Reader/blob/main/LICENSE">License</a>
     </div>
   </div>
 </footer>
