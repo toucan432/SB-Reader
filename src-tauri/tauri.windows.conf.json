@@ -1,0 +1,10 @@
+{
+  "bundle": {
+    "resources": {
+      "SB_Reader_Operating_Procedure.pdf": "SB_Reader_Operating_Procedure.pdf",
+      "resources/platform-tools/adb.exe": "platform-tools/adb.exe",
+      "resources/platform-tools/AdbWinApi.dll": "platform-tools/AdbWinApi.dll",
+      "resources/platform-tools/AdbWinUsbApi.dll": "platform-tools/AdbWinUsbApi.dll"
+    }
+  }
+}

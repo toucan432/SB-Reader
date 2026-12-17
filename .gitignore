@@ -1,0 +1,14 @@
+# Build outputs
+src-tauri/target/
+src-tauri/gen/
+SB_Reader_v*_Installers/
+
+# Downloaded at build time (Android Platform-Tools)
+platform-tools/
+src-tauri/resources/platform-tools/
+pt_temp.zip
+vs_BuildTools.exe
+rustup-init.exe
+
+# Original download
+*.zip

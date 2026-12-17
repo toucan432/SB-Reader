@@ -1,0 +1,2786 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SB-Reader</title>
+<style>
+  :root {
+    --bg-app: #1e1e1e;
+    --bg-bar: #1e1e1e;
+    --bg-card: #252526;
+    --bg-chip: #2d2d30;
+    --bg-input: #1e1e1e;
+    --bg-hover: #333337;
+    --border: #333337;
+    --border-sub: #2d2d30;
+    --fg-title: #f3f3f3;
+    --fg-body: #d4d4d4;
+    --fg-muted: #9a9a9a;
+    --blue: #2f72e4;
+    --blue-hover: #3d82f6;
+    --green: #22c55e;
+    --green-soft: rgba(34, 197, 94, 0.14);
+    --green-border: rgba(34, 197, 94, 0.35);
+    --amber: #eab308;
+    --amber-soft: rgba(234, 179, 8, 0.14);
+    --amber-border: rgba(234, 179, 8, 0.35);
+    --red: #ef4444;
+    --red-soft: rgba(239, 68, 68, 0.14);
+    --red-border: rgba(239, 68, 68, 0.35);
+    --accent-bat: #22c55e;
+    --accent-soft: rgba(34, 197, 94, 0.14);
+    --accent-border: rgba(34, 197, 94, 0.35);
+    --accent-sys: #3b82f6;
+    --grad-bat-ok: linear-gradient(90deg, #3b82f6 0%, #06b6d4 52%, #22c55e 100%);
+    --grad-storage: linear-gradient(90deg, #3b82f6 0%, #22d3ee 100%);
+    --chart-1: #22c55e;
+    --chart-2: #06b6d4;
+    --chart-3: #eab308;
+    --chart-4: #3b82f6;
+    --font-ui: "Segoe UI Variable Text", "Segoe UI", -apple-system, BlinkMacSystemFont, sans-serif;
+    --font-mono: var(--font-ui);
+  }
+
+  body.theme-cyan {
+    --blue: #0891b2;
+    --blue-hover: #06b6d4;
+    --accent-bat: #06b6d4;
+    --accent-soft: rgba(6, 182, 212, 0.15);
+    --accent-border: rgba(6, 182, 212, 0.38);
+    --accent-sys: #6366f1;
+    --grad-bat-ok: linear-gradient(90deg, #0891b2 0%, #06b6d4 52%, #38bdf8 100%);
+    --grad-storage: linear-gradient(90deg, #0891b2 0%, #22d3ee 100%);
+    --chart-1: #06b6d4;
+    --chart-2: #22d3ee;
+    --chart-3: #38bdf8;
+    --chart-4: #818cf8;
+  }
+
+  body.theme-blue {
+    --blue: #2563eb;
+    --blue-hover: #3b82f6;
+    --accent-bat: #3b82f6;
+    --accent-soft: rgba(59, 130, 246, 0.15);
+    --accent-border: rgba(59, 130, 246, 0.38);
+    --accent-sys: #60a5fa;
+    --grad-bat-ok: linear-gradient(90deg, #1d4ed8 0%, #3b82f6 55%, #60a5fa 100%);
+    --grad-storage: linear-gradient(90deg, #1d4ed8 0%, #38bdf8 100%);
+    --chart-1: #3b82f6;
+    --chart-2: #60a5fa;
+    --chart-3: #38bdf8;
+    --chart-4: #818cf8;
+  }
+
+  body.theme-purple {
+    --blue: #7c3aed;
+    --blue-hover: #8b5cf6;
+    --accent-bat: #a855f7;
+    --accent-soft: rgba(168, 85, 247, 0.16);
+    --accent-border: rgba(168, 85, 247, 0.40);
+    --accent-sys: #6366f1;
+    --grad-bat-ok: linear-gradient(90deg, #7c3aed 0%, #9333ea 55%, #c084fc 100%);
+    --grad-storage: linear-gradient(90deg, #7c3aed 0%, #c084fc 100%);
+    --chart-1: #a855f7;
+    --chart-2: #c084fc;
+    --chart-3: #818cf8;
+    --chart-4: #e879f9;
+  }
+
+  body.theme-rose {
+    --blue: #e11d48;
+    --blue-hover: #f43f5e;
+    --accent-bat: #f43f5e;
+    --accent-soft: rgba(244, 63, 94, 0.15);
+    --accent-border: rgba(244, 63, 94, 0.38);
+    --accent-sys: #fb7185;
+    --grad-bat-ok: linear-gradient(90deg, #be123c 0%, #f43f5e 55%, #fb7185 100%);
+    --grad-storage: linear-gradient(90deg, #e11d48 0%, #f97316 100%);
+    --chart-1: #f43f5e;
+    --chart-2: #fb7185;
+    --chart-3: #f97316;
+    --chart-4: #ec4899;
+  }
+
+  body.theme-amber {
+    --blue: #d97706;
+    --blue-hover: #f59e0b;
+    --accent-bat: #f59e0b;
+    --accent-soft: rgba(245, 158, 11, 0.15);
+    --accent-border: rgba(245, 158, 11, 0.38);
+    --accent-sys: #fbbf24;
+    --grad-bat-ok: linear-gradient(90deg, #d97706 0%, #f59e0b 60%, #fde047 100%);
+    --grad-storage: linear-gradient(90deg, #d97706 0%, #f59e0b 100%);
+    --chart-1: #f59e0b;
+    --chart-2: #fbbf24;
+    --chart-3: #fb923c;
+    --chart-4: #facc15;
+  }
+  body.theme-teal {
+    --blue: #0d9488;
+    --blue-hover: #14b8a6;
+    --accent-bat: #14b8a6;
+    --accent-soft: rgba(20, 184, 166, 0.15);
+    --accent-border: rgba(20, 184, 166, 0.38);
+    --accent-sys: #2dd4bf;
+    --grad-bat-ok: linear-gradient(90deg, #0f766e 0%, #14b8a6 55%, #5eead4 100%);
+    --grad-storage: linear-gradient(90deg, #0d9488 0%, #2dd4bf 100%);
+    --chart-1: #14b8a6;
+    --chart-2: #2dd4bf;
+    --chart-3: #38bdf8;
+    --chart-4: #34d399;
+  }
+
+  body.theme-indigo {
+    --blue: #4f46e5;
+    --blue-hover: #6366f1;
+    --accent-bat: #6366f1;
+    --accent-soft: rgba(99, 102, 241, 0.16);
+    --accent-border: rgba(99, 102, 241, 0.40);
+    --accent-sys: #818cf8;
+    --grad-bat-ok: linear-gradient(90deg, #4338ca 0%, #6366f1 55%, #a5b4fc 100%);
+    --grad-storage: linear-gradient(90deg, #4f46e5 0%, #818cf8 100%);
+    --chart-1: #6366f1;
+    --chart-2: #818cf8;
+    --chart-3: #60a5fa;
+    --chart-4: #a78bfa;
+  }
+
+  body.theme-fuchsia {
+    --blue: #c026d3;
+    --blue-hover: #d946ef;
+    --accent-bat: #d946ef;
+    --accent-soft: rgba(217, 70, 239, 0.16);
+    --accent-border: rgba(217, 70, 239, 0.40);
+    --accent-sys: #e879f9;
+    --grad-bat-ok: linear-gradient(90deg, #a21caf 0%, #d946ef 55%, #f0abfc 100%);
+    --grad-storage: linear-gradient(90deg, #c026d3 0%, #f472b6 100%);
+    --chart-1: #d946ef;
+    --chart-2: #e879f9;
+    --chart-3: #f472b6;
+    --chart-4: #c084fc;
+  }
+
+  body.theme-crimson {
+    --blue: #dc2626;
+    --blue-hover: #ef4444;
+    --accent-bat: #ef4444;
+    --accent-soft: rgba(239, 68, 68, 0.15);
+    --accent-border: rgba(239, 68, 68, 0.38);
+    --accent-sys: #f87171;
+    --grad-bat-ok: linear-gradient(90deg, #b91c1c 0%, #ef4444 55%, #fca5a5 100%);
+    --grad-storage: linear-gradient(90deg, #dc2626 0%, #fb923c 100%);
+    --chart-1: #ef4444;
+    --chart-2: #f87171;
+    --chart-3: #fb923c;
+    --chart-4: #f43f5e;
+  }
+
+  body.theme-orange {
+    --blue: #ea580c;
+    --blue-hover: #f97316;
+    --accent-bat: #f97316;
+    --accent-soft: rgba(249, 115, 22, 0.15);
+    --accent-border: rgba(249, 115, 22, 0.38);
+    --accent-sys: #fb923c;
+    --grad-bat-ok: linear-gradient(90deg, #c2410c 0%, #f97316 55%, #fdba74 100%);
+    --grad-storage: linear-gradient(90deg, #ea580c 0%, #fbbf24 100%);
+    --chart-1: #f97316;
+    --chart-2: #fb923c;
+    --chart-3: #facc15;
+    --chart-4: #f59e0b;
+  }
+
+  body.theme-slate {
+    --blue: #64748b;
+    --blue-hover: #94a3b8;
+    --accent-bat: #cbd5e1;
+    --accent-soft: rgba(203, 213, 225, 0.14);
+    --accent-border: rgba(203, 213, 225, 0.36);
+    --accent-sys: #94a3b8;
+    --grad-bat-ok: linear-gradient(90deg, #64748b 0%, #94a3b8 55%, #e2e8f0 100%);
+    --grad-storage: linear-gradient(90deg, #64748b 0%, #cbd5e1 100%);
+    --chart-1: #e2e8f0;
+    --chart-2: #94a3b8;
+    --chart-3: #cbd5e1;
+    --chart-4: #64748b;
+  }
+  :root {
+    --chart-grid: rgba(255, 255, 255, 0.07);
+    --chart-label: #9a9a9a;
+    --chart-empty: #8a8a8a;
+    --track-bg: #222630;
+    --tick-bg: #363d4d;
+    --tick-lit-fg: #b5b5b5;
+  }
+
+  body.mode-light {
+    --bg-app: #f3f5f8;
+    --bg-bar: #ffffff;
+    --bg-card: #ffffff;
+    --bg-chip: #eef1f6;
+    --bg-input: #f8fafc;
+    --bg-hover: #e2e8f0;
+    --border: #d8dee8;
+    --border-sub: #e6ebf2;
+    --fg-title: #0f172a;
+    --fg-body: #334155;
+    --fg-muted: #64748b;
+    --chart-grid: rgba(15, 23, 42, 0.08);
+    --chart-label: #475569;
+    --chart-empty: #64748b;
+    --track-bg: #e2e8f0;
+    --tick-bg: #cbd5e1;
+    --tick-lit-fg: #334155;
+  }
+
+  body.mode-light.theme-slate {
+    --accent-bat: #475569;
+    --accent-soft: rgba(71, 85, 105, 0.12);
+    --accent-border: rgba(71, 85, 105, 0.34);
+    --chart-1: #334155;
+    --chart-2: #475569;
+    --chart-3: #64748b;
+    --chart-4: #94a3b8;
+  }
+
+  body.mode-light .btn:hover:not(:disabled) { border-color: #cbd5e1; }
+  body.mode-light .dev-select:hover { border-color: #cbd5e1; }
+  body.mode-light .bar-track { background: var(--track-bg); }
+  body.mode-light .tick-mark { background: var(--tick-bg); }
+  body.mode-light .tick-cell.lit span { color: var(--tick-lit-fg); }
+  body.mode-light .prog-bar { background: var(--track-bg); }
+
+  .update-badge {
+    display: none;
+    align-items: center;
+    gap: 6px;
+    font-size: 11.5px;
+    font-weight: 600;
+    color: var(--accent-bat);
+    background: var(--accent-soft);
+    border: 1px solid var(--accent-border);
+    border-radius: 4px;
+    padding: 4px 10px;
+    cursor: pointer;
+    transition: opacity 0.12s ease;
+  }
+  .update-badge.visible { display: inline-flex; }
+  .update-badge:hover { opacity: 0.85; }
+  .upd-status {
+    font-size: 11.5px;
+    color: var(--fg-muted);
+    margin-top: 2px;
+  }
+  .upd-status.ok { color: var(--accent-bat); font-weight: 600; }
+  .upd-status.err { color: var(--red); }
+
+
+
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+
+  html, body {
+    height: 100%;
+    background: var(--bg-app);
+    color: var(--fg-body);
+    font-family: var(--font-ui);
+    font-variant-numeric: tabular-nums;
+    font-size: 13px;
+    line-height: 1.35;
+    user-select: text;
+    overflow: hidden;
+    -webkit-font-smoothing: antialiased;
+  }
+  button, .nav-tab, .btn, .seg-btn, .th-btn, .dev-select, canvas { user-select: none; }
+  ::selection { background: var(--blue); color: #ffffff; }
+
+  .app {
+    display: flex;
+    flex-direction: column;
+    height: 100vh;
+    width: 100vw;
+  }
+
+  /* --- TOP NAVIGATION BAR --- */
+  .topbar {
+    height: 44px;
+    background: var(--bg-bar);
+    border-bottom: 1px solid var(--border);
+    padding: 0 16px;
+    display: flex;
+    align-items: stretch;
+    justify-content: space-between;
+    flex-shrink: 0;
+  }
+
+  .nav-tabs {
+    display: flex;
+    align-items: stretch;
+    gap: 4px;
+  }
+
+  .nav-tab {
+    background: none;
+    border: none;
+    border-bottom: 2px solid transparent;
+    color: var(--fg-muted);
+    font-family: var(--font-ui);
+    font-size: 13px;
+    font-weight: 500;
+    padding: 0 12px;
+    cursor: pointer;
+    transition: color 0.12s ease, border-color 0.12s ease;
+  }
+
+  .nav-tab:hover { color: var(--fg-title); }
+  .nav-tab.active {
+    color: var(--fg-title);
+    font-weight: 600;
+    border-bottom-color: var(--blue);
+  }
+
+  .top-right {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+
+  .conn-badge {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    font-size: 12px;
+    font-family: var(--font-mono);
+    color: var(--fg-body);
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: 4px;
+    padding: 4px 10px;
+  }
+
+  .conn-dot {
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: var(--fg-muted);
+  }
+  .conn-dot.ok { background: var(--green); box-shadow: 0 0 7px rgba(34, 197, 94, 0.55); }
+  .conn-dot.err { background: var(--red); }
+
+  /* --- BUTTONS --- */
+  .btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    background: var(--bg-chip);
+    color: var(--fg-body);
+    border: 1px solid var(--border);
+    border-radius: 4px;
+    padding: 5px 12px;
+    font-family: var(--font-ui);
+    font-size: 12px;
+    font-weight: 500;
+    cursor: pointer;
+    transition: background 0.1s ease, border-color 0.1s ease, opacity 0.1s ease;
+  }
+  .btn:hover:not(:disabled) { background: var(--bg-hover); color: var(--fg-title); border-color: #363c4a; }
+  .btn:disabled { opacity: 0.48; cursor: default; }
+
+  .btn-primary {
+    background: var(--blue);
+    border-color: var(--blue);
+    color: #ffffff;
+    font-weight: 600;
+    padding: 5px 14px;
+  }
+  .btn-primary:hover:not(:disabled) { background: var(--blue-hover); border-color: var(--blue-hover); color: #ffffff; }
+  .btn-scan svg { width: 14px; height: 14px; }
+
+  /* --- WORKSPACE --- */
+  .workspace {
+    flex: 1;
+    min-height: 0;
+    position: relative;
+    overflow: hidden;
+  }
+
+  .page {
+    display: none;
+    height: 100%;
+    width: 100%;
+    padding: 11px 16px;
+    overflow-y: auto;
+  }
+  .page.active { display: flex; flex-direction: column; gap: 9px; }
+
+  /* --- BENCH CARDS --- */
+  .card {
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: 4px;
+    padding: 11px 14px;
+  }
+
+  /* Band 1: Precision Header Card */
+  .hero-card {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 14px;
+    padding: 12px 15px;
+  }
+
+  .hero-left {
+    display: flex;
+    align-items: center;
+    gap: 11px;
+    flex-shrink: 0;
+  }
+
+  .health-num {
+    font-family: var(--font-mono);
+    font-size: 32px;
+    font-weight: 700;
+    letter-spacing: -1px;
+    color: var(--fg-muted);
+    line-height: 1;
+  }
+
+  .grade-pill {
+    font-family: var(--font-mono);
+    font-size: 10.5px;
+    font-weight: 700;
+    letter-spacing: 0.7px;
+    text-transform: uppercase;
+    padding: 4px 10px;
+    border-radius: 4px;
+    background: var(--bg-chip);
+    border: 1px solid var(--border);
+    color: var(--fg-muted);
+  }
+  .grade-pill.ok { background: var(--accent-soft); border-color: var(--accent-border); color: var(--accent-bat); }
+  .grade-pill.warn { background: var(--amber-soft); border-color: var(--amber-border); color: var(--amber); }
+  .grade-pill.bad { background: var(--red-soft); border-color: var(--red-border); color: var(--red); }
+
+  .v-sep {
+    width: 1px;
+    height: 38px;
+    background: var(--border);
+    flex-shrink: 0;
+  }
+
+  .hero-mid {
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+    flex: 1;
+    min-width: 180px;
+  }
+
+  .device-title {
+    font-size: 15px;
+    font-weight: 700;
+    color: var(--fg-title);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .label-row {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+  }
+  .label-row span { font-size: 11.5px; color: var(--fg-muted); }
+
+  .input-flat {
+    background: var(--bg-input);
+    color: var(--fg-title);
+    border: 1px solid var(--border);
+    border-radius: 4px;
+    padding: 3.5px 8px;
+    font-family: var(--font-ui);
+    font-size: 12px;
+    outline: none;
+    user-select: text;
+    transition: border-color 0.12s ease;
+  }
+  .input-flat:focus { border-color: var(--blue); }
+  .label-input { width: 185px; }
+
+  .dev-select {
+    display: none;
+    appearance: none;
+    -webkit-appearance: none;
+    background-color: var(--bg-chip);
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%239a9a9a' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpolyline points='6 9 12 15 18 9'/%3E%3C/svg%3E");
+    background-repeat: no-repeat;
+    background-position: right 8px center;
+    color: var(--fg-title);
+    border: 1px solid var(--border);
+    border-radius: 4px;
+    padding: 4px 26px 4px 10px;
+    font-family: var(--font-ui);
+    font-size: 12px;
+    font-weight: 600;
+    cursor: pointer;
+    outline: none;
+    transition: border-color 0.14s ease, background-color 0.14s ease;
+  }
+  .dev-select:hover {
+    background-color: var(--bg-hover);
+    border-color: #4a4a50;
+  }
+  .dev-select:focus {
+    border-color: var(--blue);
+  }
+  .dev-select option {
+    background: var(--bg-card);
+    color: var(--fg-title);
+    font-weight: 500;
+  }
+  .dev-select.visible { display: inline-block; }
+
+  /* Right Telemetry Readout Strip (Tweak C style) */
+  .hero-metrics {
+    display: flex;
+    align-items: center;
+    gap: 0;
+    flex-shrink: 0;
+  }
+  .hm-item {
+    padding: 0 12px;
+    border-left: 1px solid var(--border);
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+  .hm-item:first-child { border-left: none; padding-left: 4px; }
+  .hm-item:last-child { padding-right: 0; }
+  .hm-k { font-size: 10.5px; color: var(--fg-muted); }
+  .hm-v { font-family: var(--font-mono); font-size: 13px; font-weight: 700; color: var(--fg-title); white-space: nowrap; }
+
+  /* Band 2: Solid Smooth Gradient Bar + 10% Interval Ticks */
+  .bar-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 7px;
+    gap: 12px;
+  }
+  .bar-title { font-size: 12.5px; font-weight: 600; color: var(--fg-title); }
+  .bar-sub { font-family: var(--font-mono); font-size: 11.5px; color: var(--fg-muted); }
+
+  .bar-track {
+    width: 100%;
+    height: 12px;
+    background: #222630;
+    border-radius: 999px;
+    overflow: hidden;
+  }
+
+  .bar-fill {
+    height: 100%;
+    width: 0%;
+    border-radius: 999px;
+    transition: width 0.35s cubic-bezier(0.22, 1, 0.36, 1);
+  }
+  .bar-fill.bat-ok { background: var(--grad-bat-ok); }
+  .bar-fill.bat-warn { background: linear-gradient(90deg, #d97706 0%, #facc15 100%); }
+  .bar-fill.bat-bad { background: linear-gradient(90deg, #b91c1c 0%, #ef4444 100%); }
+  .bar-fill.storage { background: var(--grad-storage); }
+
+  .bar-ruler {
+    display: grid;
+    grid-template-columns: repeat(10, 1fr);
+    margin-top: 4px;
+    font-family: var(--font-mono);
+    font-size: 9.5px;
+    color: #6b7384;
+  }
+  .tick-cell {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-end;
+    padding-right: 1px;
+  }
+  .tick-mark {
+    width: 1px;
+    height: 5px;
+    background: #363d4d;
+    margin-bottom: 2px;
+  }
+  .tick-cell.lit .tick-mark { background: var(--accent-bat); }
+  .tick-cell.lit span { color: #b5b5b5; }
+
+  /* Band 3: Single Plain Horizontal Stat Row */
+  .stat-grid {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: 4px;
+  }
+
+  .stat-tile {
+    padding: 9px 13px;
+    border-right: 1px solid var(--border-sub);
+  }
+  .stat-tile:last-child {
+    border-right: none;
+  }
+  .stat-label {
+    font-size: 10px;
+    font-weight: 600;
+    letter-spacing: 0.7px;
+    text-transform: uppercase;
+    color: var(--fg-muted);
+    margin-bottom: 3px;
+  }
+  .stat-val {
+    font-family: var(--font-mono);
+    font-size: 15px;
+    font-weight: 700;
+    color: var(--fg-title);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  /* Band 5: 2-Column Tables (Tweak D left accent strips + Tweak C right-aligned mono values) */
+  .table-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 9px;
+    flex: 1;
+    min-height: 0;
+  }
+
+  .tbl-card {
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: 4px;
+    padding: 11px 14px;
+    display: flex;
+    flex-direction: column;
+    position: relative;
+    overflow: hidden;
+  }
+  .tbl-card.accent-bat { border-left: 3px solid var(--accent-bat); }
+  .tbl-card.accent-sys { border-left: 3px solid var(--accent-sys); }
+
+  .tbl-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding-bottom: 7px;
+    border-bottom: 1px solid var(--border);
+    margin-bottom: 2px;
+  }
+  .tbl-title { font-size: 13px; font-weight: 700; color: var(--fg-title); }
+  .tbl-icon { width: 15px; height: 15px; color: var(--fg-muted); }
+
+  .kv-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 6px 0;
+    border-bottom: 1px solid var(--border-sub);
+    font-size: 12px;
+  }
+  .kv-row:last-child { border-bottom: none; padding-bottom: 1px; }
+  .kv-k { color: var(--fg-muted); white-space: nowrap; }
+  .kv-v {
+    font-family: var(--font-mono);
+    color: var(--fg-title);
+    text-align: right;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .val-pill {
+    display: inline-block;
+    padding: 1.5px 8px;
+    border-radius: 4px;
+    font-weight: 600;
+  }
+  .val-pill.ok { background: var(--accent-soft); border: 1px solid var(--accent-border); color: var(--accent-bat); }
+  .val-pill.warn { background: var(--amber-soft); border: 1px solid var(--amber-border); color: var(--amber); }
+  .val-pill.bad { background: var(--red-soft); border: 1px solid var(--red-border); color: var(--red); }
+
+  /* --- WIRELESS ADB PAGE --- */
+  .page-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+  }
+  .page-title { font-size: 15.5px; font-weight: 700; color: var(--fg-title); }
+
+  .wifi-split {
+    display: grid;
+    grid-template-columns: 270px 1fr;
+    gap: 12px;
+    align-items: start;
+  }
+
+  .qr-card {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 12px;
+    padding: 16px;
+  }
+  .qr-head {
+    width: 100%;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+  }
+  .qr-box {
+    width: 216px;
+    height: 216px;
+    background: #ffffff;
+    border-radius: 4px;
+    padding: 8px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+  .qr-svg { width: 100%; height: 100%; display: block; }
+  .qr-hint {
+    font-size: 11px;
+    color: var(--fg-muted);
+    text-align: center;
+    line-height: 1.4;
+  }
+
+  .wifi-right { display: flex; flex-direction: column; gap: 12px; }
+  .wifi-step {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    font-size: 12.5px;
+    color: var(--fg-body);
+  }
+  .wifi-step-num {
+    width: 20px;
+    height: 20px;
+    border-radius: 4px;
+    background: var(--bg-chip);
+    border: 1px solid var(--border);
+    color: var(--fg-title);
+    font-size: 11px;
+    font-weight: 700;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+  }
+  .wifi-steps { display: flex; flex-direction: column; gap: 8px; margin-top: 10px; }
+  .theme-swatches { display: flex; flex-wrap: wrap; gap: 5px; justify-content: flex-end; }
+  .th-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 4px 9px;
+    font-size: 11.5px;
+    font-weight: 600;
+    border-radius: 4px;
+    border: 1px solid var(--border);
+    background: var(--bg-chip);
+    color: var(--fg-body);
+    cursor: pointer;
+  }
+  .th-btn:hover { background: var(--bg-hover); color: var(--fg-title); }
+  .th-btn.active { border-color: var(--blue); background: var(--blue); color: #ffffff; }
+  .th-dot { width: 8px; height: 8px; border-radius: 50%; flex-shrink: 0; }
+
+  .steps-list {
+    list-style: none;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    margin-top: 8px;
+    font-size: 12.5px;
+    color: var(--fg-body);
+  }
+
+  .man-grid {
+    display: grid;
+    grid-template-columns: 2fr 1fr auto;
+    gap: 8px;
+    margin-top: 8px;
+    align-items: end;
+  }
+  .field-lbl { font-size: 11px; color: var(--fg-muted); margin-bottom: 3px; display: block; }
+  .mono-input { width: 100%; font-family: var(--font-mono); font-size: 12px; padding: 5px 8px; }
+
+  .wifi-status {
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: 4px;
+    padding: 9px 12px;
+    font-family: var(--font-mono);
+    font-size: 12px;
+    color: var(--fg-body);
+  }
+  .wifi-status.ok { color: var(--green); border-color: var(--green-border); }
+  .wifi-status.err { color: var(--red); border-color: var(--red-border); }
+
+  /* --- ENHANCED STRUCTURED LOG VIEWER --- */
+  .btn-group { display: flex; align-items: center; gap: 6px; }
+
+  .log-layout {
+    display: grid;
+    grid-template-columns: 1fr;
+    gap: 10px;
+    flex: 1;
+    min-height: 0;
+  }
+  .log-layout.with-hist { grid-template-columns: 210px 1fr; }
+
+  .hist-panel {
+    display: none;
+    flex-direction: column;
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: 4px;
+    overflow: hidden;
+  }
+  .log-layout.with-hist .hist-panel { display: flex; }
+  .hist-head {
+    padding: 8px 11px;
+    font-size: 10.5px;
+    font-weight: 700;
+    letter-spacing: 0.7px;
+    text-transform: uppercase;
+    color: var(--fg-muted);
+    border-bottom: 1px solid var(--border);
+  }
+  .hist-list { flex: 1; overflow-y: auto; padding: 6px; display: flex; flex-direction: column; gap: 4px; }
+  .hist-item {
+    background: transparent;
+    border: 1px solid transparent;
+    border-radius: 4px;
+    padding: 7px 9px;
+    text-align: left;
+    cursor: pointer;
+    color: var(--fg-body);
+    font-family: var(--font-ui);
+  }
+  .hist-item:hover { background: var(--bg-chip); }
+  .hist-item.active { background: var(--bg-chip); border-color: var(--blue); }
+  .hist-m { font-size: 12px; font-weight: 600; color: var(--fg-title); display: flex; justify-content: space-between; }
+  .hist-t { font-family: var(--font-mono); font-size: 10px; color: var(--fg-muted); margin-top: 2px; }
+
+  .log-viewer {
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: 4px;
+    padding: 14px 16px;
+    overflow-y: auto;
+    user-select: text;
+    font-family: var(--font-mono);
+    font-size: 12px;
+    line-height: 1.55;
+  }
+  .log-banner {
+    font-size: 13px;
+    font-weight: 700;
+    color: var(--fg-title);
+    padding-bottom: 8px;
+    margin-bottom: 10px;
+    border-bottom: 1px solid var(--border);
+  }
+  .log-sec {
+    font-size: 10.5px;
+    font-weight: 700;
+    letter-spacing: 0.9px;
+    color: var(--accent-sys);
+    margin: 12px 0 5px 0;
+    padding-left: 8px;
+    border-left: 2px solid var(--accent-sys);
+  }
+  .log-sec.bat { color: var(--accent-bat); border-left-color: var(--accent-bat); }
+  .log-row {
+    display: grid;
+    grid-template-columns: 165px 1fr;
+    padding: 2.5px 0;
+    border-bottom: 1px solid rgba(36, 40, 50, 0.45);
+  }
+  .log-k { color: var(--fg-muted); }
+  .log-v { color: var(--fg-title); }
+  .log-v.hi { color: var(--green); font-weight: 700; }
+  .log-saved {
+    margin-top: 12px;
+    padding: 7px 10px;
+    background: var(--bg-chip);
+    border: 1px solid var(--border);
+    border-radius: 4px;
+    font-size: 11px;
+    color: var(--fg-muted);
+    word-break: break-all;
+  }
+
+  /* --- ENHANCED VISUAL GUIDE PAGE --- */
+  .guide-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 10px;
+  }
+  .guide-card {
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: 4px;
+    padding: 13px 15px;
+  }
+  .guide-card.g-usb { border-left: 3px solid var(--accent-bat); }
+  .guide-card.g-wifi { border-left: 3px solid var(--accent-sys); }
+  .guide-card h3 {
+    font-size: 13px;
+    font-weight: 700;
+    color: var(--fg-title);
+    margin-bottom: 10px;
+    letter-spacing: 0.3px;
+  }
+  .g-step {
+    display: flex;
+    align-items: flex-start;
+    gap: 10px;
+    padding: 6px 0;
+    border-bottom: 1px solid var(--border-sub);
+    font-size: 12.5px;
+    color: var(--fg-body);
+  }
+  .g-step:last-child { border-bottom: none; }
+  .g-num {
+    width: 20px;
+    height: 20px;
+    border-radius: 4px;
+    background: var(--bg-chip);
+    border: 1px solid var(--border);
+    color: var(--fg-title);
+    font-family: var(--font-mono);
+    font-size: 11px;
+    font-weight: 700;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+  }
+  .kbd {
+    font-family: var(--font-mono);
+    font-size: 11px;
+    background: var(--bg-chip);
+    border: 1px solid var(--border);
+    border-radius: 4px;
+    padding: 1px 5px;
+    color: var(--fg-title);
+  }
+
+  .grade-row {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 8px;
+    margin-top: 8px;
+  }
+  .grade-box {
+    background: var(--bg-chip);
+    border: 1px solid var(--border);
+    border-radius: 4px;
+    padding: 8px 10px;
+    text-align: center;
+  }
+  .grade-box .gpct { font-family: var(--font-mono); font-size: 13px; font-weight: 700; }
+  .grade-box .glbl { font-size: 11px; color: var(--fg-muted); margin-top: 2px; }
+  .grade-box.g1 .gpct { color: var(--green); }
+  .grade-box.g2 .gpct { color: #38bdf8; }
+  .grade-box.g3 .gpct { color: var(--amber); }
+  .grade-box.g4 .gpct { color: var(--red); }
+
+  /* --- SETTINGS PAGE --- */
+  .settings-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 10px;
+  }
+  .set-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 9px 0;
+    border-bottom: 1px solid var(--border-sub);
+  }
+  .set-row:last-child { border-bottom: none; }
+  .set-title { font-size: 12.5px; font-weight: 600; color: var(--fg-title); }
+  .set-desc { font-size: 11px; color: var(--fg-muted); margin-top: 2px; }
+
+  .seg-group {
+    display: inline-flex;
+    background: var(--bg-input);
+    border: 1px solid var(--border);
+    border-radius: 4px;
+    padding: 2px;
+    gap: 2px;
+  }
+  .seg-btn {
+    background: transparent;
+    border: none;
+    color: var(--fg-muted);
+    font-family: var(--font-ui);
+    font-size: 11.5px;
+    font-weight: 500;
+    padding: 4px 10px;
+    border-radius: 4px;
+    cursor: pointer;
+  }
+  .seg-btn.active { background: var(--blue); color: #ffffff; font-weight: 600; }
+
+  .path-box {
+    font-family: var(--font-mono);
+    font-size: 11px;
+    color: var(--fg-body);
+    background: var(--bg-input);
+    border: 1px solid var(--border);
+    border-radius: 4px;
+    padding: 6px 8px;
+    margin-top: 6px;
+    word-break: break-all;
+    user-select: text;
+  }
+
+  ::-webkit-scrollbar { width: 8px; height: 8px; }
+  ::-webkit-scrollbar-track { background: transparent; }
+  ::-webkit-scrollbar-thumb { background: #3e3e42; border-radius: 4px; }
+  ::-webkit-scrollbar-thumb:hover { background: #525257; }
+
+
+  /* --- TOP BAR LIVE TOGGLE --- */
+  .btn-live {
+    background: var(--bg-chip);
+    border: 1px solid var(--border);
+    color: var(--fg-body);
+    padding: 5px 11px;
+    font-weight: 600;
+  }
+  .btn-live:hover { background: var(--bg-hover); color: var(--fg-title); }
+  .btn-live.active {
+    background: var(--green-soft);
+    border-color: var(--green-border);
+    color: var(--green);
+  }
+  .live-dot {
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: var(--fg-muted);
+    display: inline-block;
+  }
+  .btn-live.active .live-dot,
+  .live-dot.on {
+    background: var(--green);
+    box-shadow: 0 0 8px var(--green);
+    animation: livePulse 1.4s ease-in-out infinite;
+  }
+  @keyframes livePulse {
+    0%, 100% { opacity: 1; transform: scale(1); }
+    50% { opacity: 0.45; transform: scale(0.82); }
+  }
+
+  /* --- LIVE MONITOR PAGE --- */
+  .live-ctrl {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 9px 14px;
+  }
+  .live-ctrl-left { display: flex; align-items: center; gap: 10px; }
+  .live-ctrl-right { display: flex; align-items: center; gap: 10px; }
+  .live-meta {
+    font-family: var(--font-mono);
+    font-size: 11.5px;
+    color: var(--fg-muted);
+  }
+  .live-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 3px 9px;
+    border-radius: 4px;
+    font-family: var(--font-mono);
+    font-size: 11px;
+    font-weight: 600;
+    background: var(--bg-chip);
+    border: 1px solid var(--border);
+    color: var(--fg-body);
+  }
+  .live-badge.chg { background: var(--green-soft); border-color: var(--green-border); color: var(--green); }
+  .live-badge.dis { background: rgba(59,130,246,0.12); border-color: rgba(59,130,246,0.34); color: #60a5fa; }
+
+  .live-grid-5 {
+    display: grid;
+    grid-template-columns: repeat(5, 1fr);
+    gap: 8px;
+  }
+  .live-tile {
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-left: 3px solid var(--green);
+    border-radius: 4px;
+    padding: 9px 12px;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+  .live-tile { border-left-color: var(--chart-1); }
+  .live-tile.c-1 { border-left-color: var(--chart-1); }
+  .live-tile.c-2 { border-left-color: var(--chart-2); }
+  .live-tile.c-3 { border-left-color: var(--chart-3); }
+  .live-tile.c-4 { border-left-color: var(--chart-4); }
+  .live-tile-k {
+    font-size: 10px;
+    font-weight: 700;
+    letter-spacing: 0.7px;
+    text-transform: uppercase;
+    color: var(--fg-muted);
+  }
+  .live-tile-v {
+    font-family: var(--font-mono);
+    font-size: 20px;
+    font-weight: 700;
+    color: var(--fg-title);
+    line-height: 1.15;
+  }
+  .live-tile-s {
+    font-family: var(--font-mono);
+    font-size: 10.5px;
+    color: var(--fg-muted);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .live-charts {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    grid-template-rows: 1fr 1fr;
+    gap: 9px;
+    flex: 1;
+    min-height: 220px;
+  }
+  .chart-card {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    padding: 9px 12px;
+    min-height: 0;
+  }
+  .chart-card.c-1 { border-left: 3px solid var(--chart-1); }
+  .chart-card.c-2 { border-left: 3px solid var(--chart-2); }
+  .chart-card.c-3 { border-left: 3px solid var(--chart-3); }
+  .chart-card.c-4 { border-left: 3px solid var(--chart-4); }
+  .chart-val { font-size: 11px; color: var(--fg-muted); font-weight: 600; }
+
+  .perf-grid-3 {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 10px;
+  }
+  .perf-tile {
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-left: 3px solid var(--chart-1);
+    border-radius: 4px;
+    padding: 10px 14px;
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+  }
+  .perf-tile.c-2 { border-left-color: var(--chart-2); }
+  .perf-tile.c-3 { border-left-color: var(--chart-3); }
+  .perf-charts {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 10px;
+    flex: 1;
+    min-height: 220px;
+  }
+  .chart-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+  }
+  .chart-title { font-size: 12.5px; font-weight: 700; color: var(--fg-title); }
+  .chart-legend {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    font-family: var(--font-mono);
+    font-size: 10.5px;
+    color: var(--fg-muted);
+  }
+  .leg-dot {
+    width: 8px;
+    height: 8px;
+    border-radius: 2px;
+    display: inline-block;
+    margin-right: 4px;
+  }
+  .chart-wrap {
+    position: relative;
+    flex: 1;
+    min-height: 135px;
+    background: var(--bg-base);
+    border: 1px solid var(--border-sub);
+    border-radius: 4px;
+    overflow: hidden;
+  }
+  .chart-wrap canvas {
+    width: 100%;
+    height: 100%;
+    display: block;
+  }
+
+  .live-sys-strip {
+    display: grid;
+    grid-template-columns: 1fr 1fr 1.1fr;
+    gap: 12px;
+    padding: 10px 14px;
+    align-items: center;
+  }
+  .mini-meter { display: flex; flex-direction: column; gap: 4px; }
+  .mini-meter-head {
+    display: flex;
+    justify-content: space-between;
+    font-size: 11.5px;
+  }
+  .mini-meter-k { color: var(--fg-muted); font-weight: 600; }
+  .mini-meter-v { font-family: var(--font-mono); color: var(--fg-title); }
+  .mini-track {
+    height: 7px;
+    background: #1f232c;
+    border-radius: 99px;
+    overflow: hidden;
+  }
+  .mini-fill {
+    height: 100%;
+    width: 0%;
+    border-radius: 99px;
+    background: var(--grad-bat-ok);
+    transition: width 0.25s ease;
+  }
+  .mini-fill.cpu { background: var(--grad-storage); }
+  .eta-box {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-end;
+    gap: 2px;
+    border-left: 1px solid var(--border-sub);
+    padding-left: 12px;
+  }
+  .eta-k { font-size: 10px; font-weight: 700; letter-spacing: 0.7px; text-transform: uppercase; color: var(--fg-muted); }
+  .eta-v { font-family: var(--font-mono); font-size: 13.5px; font-weight: 700; color: var(--fg-title); }
+
+  /* --- BOTTOM TOOLBAR --- */
+  .bottombar {
+    height: 40px;
+    background: var(--bg-bar);
+    border-top: 1px solid var(--border);
+    padding: 0 16px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    flex-shrink: 0;
+  }
+
+  .bottom-left { display: flex; align-items: center; gap: 6px; }
+
+  .toggle-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    background: var(--bg-chip);
+    border: 1px solid var(--border);
+    border-radius: 4px;
+    padding: 4px 10px;
+    font-size: 12px;
+    color: var(--fg-body);
+    cursor: pointer;
+  }
+  .toggle-pill:hover { background: var(--bg-hover); }
+  .toggle-pill input { accent-color: var(--blue); cursor: pointer; }
+
+  .bottom-right {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    font-family: var(--font-mono);
+    font-size: 11px;
+    color: var(--fg-muted);
+  }
+
+  .prog-wrap { display: none; align-items: center; gap: 8px; }
+  .prog-wrap.visible { display: flex; }
+  .prog-bar { width: 110px; height: 6px; background: #2d2d30; border-radius: 99px; overflow: hidden; }
+  .prog-fill { height: 100%; width: 0%; background: var(--blue); transition: width 0.2s ease; }
+
+  /* Startup loading screen (blocks clicks until WebView2 + ADB finish initializing) */
+  .boot-overlay {
+    position: fixed;
+    inset: 0;
+    z-index: 9999;
+    background: var(--bg-app);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 12px;
+    transition: opacity 0.22s ease;
+    pointer-events: all;
+  }
+  .boot-overlay.hidden {
+    opacity: 0;
+    pointer-events: none;
+  }
+  .boot-spinner {
+    width: 26px;
+    height: 26px;
+    border: 2.5px solid var(--border);
+    border-top-color: var(--green);
+    border-radius: 50%;
+    animation: bootSpin 0.75s linear infinite;
+  }
+  @keyframes bootSpin { to { transform: rotate(360deg); } }
+  .boot-title {
+    font-size: 15px;
+    font-weight: 700;
+    color: var(--fg-title);
+    letter-spacing: 0.2px;
+  }
+  .boot-sub {
+    font-size: 12px;
+    color: var(--fg-muted);
+  }
+</style>
+</head>
+<body>
+<div id="bootOverlay" class="boot-overlay">
+  <div class="boot-spinner"></div>
+  <div class="boot-title">SB-Reader</div>
+  <div id="bootSub" class="boot-sub">Starting up...</div>
+</div>
+<div class="app">
+  <!-- TOP NAVIGATION BAR -->
+  <header class="topbar">
+    <nav class="nav-tabs">
+      <button class="nav-tab active" data-tab="overview">Overview</button>
+      <button class="nav-tab" data-tab="live">Live</button>
+      <button class="nav-tab" data-tab="performance">Performance</button>
+      <button class="nav-tab" data-tab="wireless">Wireless ADB</button>
+      <button class="nav-tab" data-tab="log">Log</button>
+      <button class="nav-tab" data-tab="guide">Guide</button>
+      <button class="nav-tab" data-tab="settings">Settings</button>
+    </nav>
+    <div class="top-right">
+      <div id="progWrap" class="prog-wrap">
+        <div class="prog-bar"><div id="progFill" class="prog-fill"></div></div>
+        <button class="btn" style="padding:2px 8px;font-size:11px" onclick="pyCall('cancel_scan')">Cancel</button>
+      </div>
+      <button id="updateBadge" class="update-badge" onclick="switchTab('settings')">Update Available</button>
+      <button id="refreshBtn" class="btn" onclick="pyCall('refresh_devices')">Refresh</button>
+      <div class="conn-badge">
+        <span id="connDot" class="conn-dot"></span>
+        <span id="connLbl">No phone</span>
+      </div>
+
+    </div>
+  </header>
+
+  <!-- WORKSPACE -->
+  <main class="workspace">
+    <!-- OVERVIEW TAB -->
+    <section id="page-overview" class="page active">
+      <div class="card hero-card">
+        <div class="hero-left">
+          <div id="healthBig" class="health-num">-</div>
+          <div id="gradePill" class="grade-pill">Battery Health</div>
+        </div>
+        <div class="v-sep"></div>
+        <div class="hero-mid">
+          <div id="deviceTitle" class="device-title">No Phone Connected</div>
+          <div class="label-row">
+            <span>Label:</span>
+            <input id="labelInput" class="input-flat label-input" type="text" value="" autocomplete="off">
+            <select id="devSelect" class="dev-select" onchange="onDeviceSelected()"></select>
+          </div>
+        </div>
+        <div class="hero-metrics">
+          <div class="hm-item"><span class="hm-k">SOH</span><span id="chipSoh" class="hm-v">-</span></div>
+          <div class="hm-item"><span class="hm-k">Temp</span><span id="chipTemp" class="hm-v">-</span></div>
+          <div class="hm-item"><span class="hm-k">Voltage</span><span id="chipVolt" class="hm-v">-</span></div>
+          <div class="hm-item"><span class="hm-k">Status</span><span id="chipStatus" class="hm-v">-</span></div>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="bar-head">
+          <div id="batBarTitle" class="bar-title">Battery Level: -</div>
+        </div>
+        <div class="bar-track"><div id="batBarFill" class="bar-fill bat-ok"></div></div>
+        <div id="batRuler" class="bar-ruler">
+          <div class="tick-cell" data-t="10"><div class="tick-mark"></div><span>10%</span></div>
+          <div class="tick-cell" data-t="20"><div class="tick-mark"></div><span>20%</span></div>
+          <div class="tick-cell" data-t="30"><div class="tick-mark"></div><span>30%</span></div>
+          <div class="tick-cell" data-t="40"><div class="tick-mark"></div><span>40%</span></div>
+          <div class="tick-cell" data-t="50"><div class="tick-mark"></div><span>50%</span></div>
+          <div class="tick-cell" data-t="60"><div class="tick-mark"></div><span>60%</span></div>
+          <div class="tick-cell" data-t="70"><div class="tick-mark"></div><span>70%</span></div>
+          <div class="tick-cell" data-t="80"><div class="tick-mark"></div><span>80%</span></div>
+          <div class="tick-cell" data-t="90"><div class="tick-mark"></div><span>90%</span></div>
+          <div class="tick-cell" data-t="100"><div class="tick-mark"></div><span>100%</span></div>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="bar-head">
+          <div id="stBarTitle" class="bar-title">Storage: -</div>
+          <div id="stBarSub" class="bar-sub"></div>
+        </div>
+        <div class="bar-track"><div id="stBarFill" class="bar-fill storage"></div></div>
+      </div>
+
+      <div class="table-grid">
+        <div class="tbl-card accent-bat">
+          <div class="tbl-head">
+            <span class="tbl-title">Battery</span>
+            <svg class="tbl-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+              <rect x="2" y="7" width="18" height="10" rx="2"/><line x1="22" y1="11" x2="22" y2="13"/>
+            </svg>
+          </div>
+          <div class="kv-row"><span class="kv-k">State of Health (SOH)</span><span id="kvSoh" class="kv-v">-</span></div>
+          <div class="kv-row"><span class="kv-k">Charge Cycles</span><span id="kvCycles" class="kv-v">-</span></div>
+          <div class="kv-row"><span class="kv-k">Current Capacity</span><span id="kvCap" class="kv-v">-</span></div>
+          <div class="kv-row"><span class="kv-k">Voltage / Current</span><span id="kvVolt" class="kv-v">-</span></div>
+          <div class="kv-row"><span class="kv-k">Temperature / Tech</span><span id="kvTemp" class="kv-v">-</span></div>
+          <div class="kv-row"><span class="kv-k">Charging Status</span><span id="kvStatus" class="kv-v">-</span></div>
+        </div>
+        <div class="tbl-card accent-sys">
+          <div class="tbl-head">
+            <span class="tbl-title">Phone</span>
+            <svg class="tbl-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+              <rect x="4" y="4" width="16" height="16" rx="2"/><rect x="9" y="9" width="6" height="6"/>
+              <line x1="9" y1="1" x2="9" y2="4"/><line x1="15" y1="1" x2="15" y2="4"/>
+              <line x1="9" y1="20" x2="9" y2="23"/><line x1="15" y1="20" x2="15" y2="23"/>
+              <line x1="20" y1="9" x2="23" y2="9"/><line x1="20" y1="14" x2="23" y2="14"/>
+              <line x1="1" y1="9" x2="4" y2="9"/><line x1="1" y1="14" x2="4" y2="14"/>
+            </svg>
+          </div>
+          <div class="kv-row"><span class="kv-k">Model / Build</span><span id="kvModel" class="kv-v">-</span></div>
+          <div class="kv-row"><span class="kv-k">Firmware</span><span id="kvFirmware" class="kv-v">-</span></div>
+          <div class="kv-row"><span class="kv-k">Screen</span><span id="kvScreen" class="kv-v">-</span></div>
+          <div class="kv-row"><span class="kv-k">Android OS</span><span id="kvOs" class="kv-v">-</span></div>
+          <div class="kv-row"><span class="kv-k">Security Patch</span><span id="kvPatch" class="kv-v">-</span></div>
+          <div class="kv-row"><span class="kv-k">RAM</span><span id="kvRam" class="kv-v">-</span></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- LIVE MONITOR TAB -->
+    <section id="page-live" class="page">
+      <div class="card live-ctrl">
+        <div class="live-ctrl-left">
+          <button id="liveStartBtn" class="btn btn-primary" onclick="toggleLive()">Start Live</button>
+          <div class="seg-group">
+            <button id="int1" class="seg-btn active" onclick="setLiveRate(1)">1s</button>
+            <button id="int2" class="seg-btn" onclick="setLiveRate(2)">2s</button>
+            <button id="int5" class="seg-btn" onclick="setLiveRate(5)">5s</button>
+          </div>
+          <button class="btn" onclick="clearLiveGraphs()">Clear</button>
+        </div>
+        <div class="live-ctrl-right">
+          <span id="liveTimer" class="live-meta">00:00 | 0 samples</span>
+        </div>
+      </div>
+
+      <div class="live-grid-5">
+        <div class="live-tile c-1">
+          <span class="live-tile-k">Charge</span>
+          <span id="lvLevel" class="live-tile-v">-</span>
+          <span id="lvLevelSub" class="live-tile-s">-</span>
+        </div>
+        <div class="live-tile c-1">
+          <span class="live-tile-k">Power</span>
+          <span id="lvPower" class="live-tile-v">-</span>
+          <span id="lvPowerSub" class="live-tile-s">Peak: -</span>
+        </div>
+        <div class="live-tile c-2">
+          <span class="live-tile-k">Current</span>
+          <span id="lvCurr" class="live-tile-v">-</span>
+          <span id="lvCurrSub" class="live-tile-s">Avg: -</span>
+        </div>
+        <div class="live-tile c-4">
+          <span class="live-tile-k">Voltage</span>
+          <span id="lvVolt" class="live-tile-v">-</span>
+        </div>
+        <div class="live-tile c-3">
+          <span class="live-tile-k">Temp</span>
+          <span id="lvTemp" class="live-tile-v">-</span>
+          <span id="lvTempSub" class="live-tile-s">Peak: -</span>
+        </div>
+      </div>
+
+      <div class="live-charts">
+        <div class="card chart-card c-1">
+          <div class="chart-head">
+            <span class="chart-title">Power (W)</span>
+            <span id="chPowerRange" class="chart-val"></span>
+          </div>
+          <div class="chart-wrap"><canvas id="chartPower"></canvas></div>
+        </div>
+        <div class="card chart-card c-2">
+          <div class="chart-head">
+            <span class="chart-title">Current (mA)</span>
+            <span id="chCurrRange" class="chart-val"></span>
+          </div>
+          <div class="chart-wrap"><canvas id="chartCurrent"></canvas></div>
+        </div>
+        <div class="card chart-card c-3">
+          <div class="chart-head">
+            <span class="chart-title">Temperature</span>
+            <span id="chTempRange" class="chart-val"></span>
+          </div>
+          <div class="chart-wrap"><canvas id="chartTemp"></canvas></div>
+        </div>
+        <div class="card chart-card c-4">
+          <div class="chart-head">
+            <span class="chart-title">Voltage (V)</span>
+            <span id="chVoltRange" class="chart-val"></span>
+          </div>
+          <div class="chart-wrap"><canvas id="chartVolt"></canvas></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- PERFORMANCE TAB -->
+    <section id="page-performance" class="page">
+      <div class="card live-ctrl">
+        <div class="live-ctrl-left">
+          <button id="perfStartBtn" class="btn btn-primary" onclick="toggleLive()">Start Live</button>
+          <div class="seg-group">
+            <button id="pint1" class="seg-btn active" onclick="setLiveRate(1)">1s</button>
+            <button id="pint2" class="seg-btn" onclick="setLiveRate(2)">2s</button>
+            <button id="pint5" class="seg-btn" onclick="setLiveRate(5)">5s</button>
+          </div>
+          <button class="btn" onclick="clearLiveGraphs()">Clear</button>
+        </div>
+        <div class="live-ctrl-right">
+          <span id="perfTimer" class="live-meta">00:00 | 0 samples</span>
+        </div>
+      </div>
+
+      <div class="perf-grid-3">
+        <div class="perf-tile">
+          <span class="live-tile-k">CPU Load</span>
+          <span id="lvCpuTxt" class="live-tile-v">-</span>
+          <div class="mini-track"><div id="lvCpuFill" class="mini-fill cpu"></div></div>
+        </div>
+        <div class="perf-tile c-2">
+          <span class="live-tile-k">Memory Usage</span>
+          <span id="lvRamTxt" class="live-tile-v" style="font-size:16px">-</span>
+          <div class="mini-track"><div id="lvRamFill" class="mini-fill"></div></div>
+        </div>
+        <div class="perf-tile c-3">
+          <span class="live-tile-k">Charge Estimate</span>
+          <span id="lvEtaTxt" class="live-tile-v" style="font-size:16px">-</span>
+          <span id="lvEtaSub" class="live-tile-s">Based on live draw</span>
+        </div>
+      </div>
+
+      <div class="perf-charts">
+        <div class="card chart-card c-1">
+          <div class="chart-head">
+            <span class="chart-title">CPU Load (%)</span>
+            <span id="chCpuRange" class="chart-val"></span>
+          </div>
+          <div class="chart-wrap"><canvas id="chartCpu"></canvas></div>
+        </div>
+        <div class="card chart-card c-2">
+          <div class="chart-head">
+            <span class="chart-title">Memory Usage (%)</span>
+            <span id="chRamRange" class="chart-val"></span>
+          </div>
+          <div class="chart-wrap"><canvas id="chartRam"></canvas></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- WIRELESS ADB TAB -->
+    <section id="page-wireless" class="page">
+      <div class="page-head">
+        <div class="page-title">Wireless ADB</div>
+        <button class="btn" onclick="pyCall('wireless_disconnect')">Disconnect All</button>
+      </div>
+      <div class="wifi-split">
+        <div class="card qr-card">
+          <div class="qr-head">
+            <span class="tbl-title">QR Code Pairing</span>
+            <button class="btn" style="padding:3px 9px;font-size:11.5px" onclick="loadQr()">New QR</button>
+          </div>
+          <div id="qrBox" class="qr-box"></div>
+          <div class="qr-hint">Point your phone camera from Wireless debugging to auto-pair and scan.</div>
+        </div>
+        <div class="wifi-right">
+          <div class="card">
+            <div class="tbl-title">How to Connect</div>
+            <div class="wifi-steps">
+              <div class="wifi-step"><span class="wifi-step-num">1</span><span>Connect phone and PC to the same Wi-Fi network</span></div>
+              <div class="wifi-step"><span class="wifi-step-num">2</span><span>Open <span class="kbd">Developer options &gt; Wireless debugging</span></span></div>
+              <div class="wifi-step"><span class="wifi-step-num">3</span><span>Tap <span class="kbd">Pair device with QR code</span> or enter the pairing code below</span></div>
+            </div>
+          </div>
+          <div class="card">
+            <div class="tbl-title">Manual Pair &amp; Connect</div>
+            <div class="man-grid">
+              <div>
+                <label class="field-lbl">Pair IP:Port</label>
+                <input id="pairAddr" class="input-flat mono-input" placeholder="192.168.1.45:37421">
+              </div>
+              <div>
+                <label class="field-lbl">Pairing Code</label>
+                <input id="pairCode" class="input-flat mono-input" placeholder="123456">
+              </div>
+              <button class="btn" onclick="doManualPair()">Pair</button>
+            </div>
+            <div class="man-grid" style="grid-template-columns: 1fr auto; margin-top: 10px;">
+              <div>
+                <label class="field-lbl">Connect IP:Port</label>
+                <input id="connAddr" class="input-flat mono-input" placeholder="192.168.1.45:41289">
+              </div>
+              <button class="btn btn-primary" onclick="doManualConnect()">Connect</button>
+            </div>
+          </div>
+          <div id="wifiStatus" class="wifi-status">Waiting for QR scan...</div>
+        </div>
+      </div>
+    </section>
+
+    <!-- STRUCTURED LOG TAB -->
+    <section id="page-log" class="page">
+      <div class="page-head">
+        <div class="page-title">Diagnostic Log</div>
+        <div class="btn-group">
+          <button id="copyBtn" class="btn btn-primary" onclick="doCopy()">Copy</button>
+          <button class="btn" onclick="pyCall('open_projects')">Projects</button>
+          <button class="btn" onclick="pyCall('open_csv')">Open CSV</button>
+          <button class="btn" onclick="doScan('pixel_bugreport')">Full Bugreport</button>
+          <button class="btn" onclick="pyCall('browse_local')">Local ZIP</button>
+        </div>
+      </div>
+      <div id="logLayout" class="log-layout">
+        <div class="hist-panel">
+          <div class="hist-head">Session Scans</div>
+          <div id="histList" class="hist-list"></div>
+        </div>
+        <div id="logViewer" class="log-viewer"></div>
+      </div>
+    </section>
+
+    <!-- VISUAL GUIDE TAB -->
+    <section id="page-guide" class="page">
+      <div class="page-head">
+        <div class="page-title">Quick Guide</div>
+        <button id="pdfBtn" class="btn btn-primary" style="display:none" onclick="pyCall('open_pdf')">Open PDF</button>
+      </div>
+      <div class="guide-grid">
+        <div class="guide-card g-usb">
+          <h3>1. USB ADB</h3>
+          <div class="g-step"><span class="g-num">1</span><span>Open <span class="kbd">Settings &gt; About phone</span> and tap <span class="kbd">Build number</span> 7 times</span></div>
+          <div class="g-step"><span class="g-num">2</span><span>Open <span class="kbd">Developer options</span> and enable <span class="kbd">USB debugging</span></span></div>
+          <div class="g-step"><span class="g-num">3</span><span>Plug in USB and tap <span class="kbd">Allow</span> (auto-scans immediately)</span></div>
+        </div>
+        <div class="guide-card g-wifi">
+          <h3>2. Wireless ADB</h3>
+          <div class="g-step"><span class="g-num">1</span><span>Connect your phone and PC to the same Wi-Fi network</span></div>
+          <div class="g-step"><span class="g-num">2</span><span>Open the <span class="kbd">Wireless ADB</span> tab and scan the QR code from <span class="kbd">Wireless debugging</span></span></div>
+          <div class="g-step"><span class="g-num">3</span><span>Auto-pairs, connects, and scans your battery automatically</span></div>
+        </div>
+      </div>
+      <div class="card">
+        <div class="tbl-title">3. Battery Health Grading &amp; Saved Reports</div>
+        <div class="grade-row">
+          <div class="grade-box g1"><div class="gpct">95-100%</div><div class="glbl">Excellent</div></div>
+          <div class="grade-box g2"><div class="gpct">85-94%</div><div class="glbl">Normal</div></div>
+          <div class="grade-box g3"><div class="gpct">80-84%</div><div class="glbl">Fair</div></div>
+          <div class="grade-box g4"><div class="gpct">&lt;80%</div><div class="glbl">Replace</div></div>
+        </div>
+        <div class="path-box" id="guideOutPath">Outputs: %LOCALAPPDATA%\SB-Reader\Scans (report .txt + Master Log .txt &amp; .csv)</div>
+      </div>
+    </section>
+
+    <!-- SETTINGS TAB -->
+    <section id="page-settings" class="page">
+      <div class="page-head">
+        <div class="page-title">Settings</div>
+      </div>
+      <div class="settings-grid">
+        <div class="card">
+          <div class="tbl-title" style="padding-bottom:7px;border-bottom:1px solid var(--border);margin-bottom:4px">Behavior &amp; Display</div>
+          <div class="set-row">
+            <div><div class="set-title">Auto-Scan on Connect</div><div class="set-desc">Automatically scan when a phone connects via USB or Wi-Fi</div></div>
+            <input id="setAutoScan" type="checkbox" checked onchange="saveSet('auto_scan', this.checked)" style="accent-color:var(--blue);width:16px;height:16px;cursor:pointer">
+          </div>
+          <div class="set-row">
+            <div><div class="set-title">Auto-Switch to Overview</div><div class="set-desc">Jump to Overview tab when an auto-scan finishes</div></div>
+            <input id="setAutoSwitch" type="checkbox" checked onchange="saveSet('auto_switch_overview', this.checked)" style="accent-color:var(--blue);width:16px;height:16px;cursor:pointer">
+          </div>
+          <div class="set-row">
+            <div><div class="set-title">Temperature Unit</div><div class="set-desc">Display battery temperature in Celsius or Fahrenheit</div></div>
+            <div class="seg-group">
+              <button id="unitC" class="seg-btn active" onclick="saveSet('temp_unit', 'C')">°C</button>
+              <button id="unitF" class="seg-btn" onclick="saveSet('temp_unit', 'F')">°F</button>
+            </div>
+          </div>
+          <div class="set-row">
+            <div><div class="set-title">Appearance</div><div class="set-desc">Switch between Dark and Light mode</div></div>
+            <div class="seg-group">
+              <button id="modeDark" class="seg-btn active" onclick="saveSet('color_mode', 'dark')">Dark</button>
+              <button id="modeLight" class="seg-btn" onclick="saveSet('color_mode', 'light')">Light</button>
+            </div>
+          </div>
+          <div class="set-row" style="flex-direction:column;align-items:stretch;gap:8px">
+            <div><div class="set-title">Accent Theme</div><div class="set-desc">Active tab, buttons, and bar accent color</div></div>
+            <div class="theme-swatches">
+              <button id="thEmerald" class="th-btn active" onclick="saveSet('accent_theme', 'emerald')"><span class="th-dot" style="background:#22c55e"></span>Emerald</button>
+              <button id="thTeal" class="th-btn" onclick="saveSet('accent_theme', 'teal')"><span class="th-dot" style="background:#14b8a6"></span>Teal</button>
+              <button id="thCyan" class="th-btn" onclick="saveSet('accent_theme', 'cyan')"><span class="th-dot" style="background:#06b6d4"></span>Cyan</button>
+              <button id="thBlue" class="th-btn" onclick="saveSet('accent_theme', 'blue')"><span class="th-dot" style="background:#3b82f6"></span>Blue</button>
+              <button id="thIndigo" class="th-btn" onclick="saveSet('accent_theme', 'indigo')"><span class="th-dot" style="background:#6366f1"></span>Indigo</button>
+              <button id="thPurple" class="th-btn" onclick="saveSet('accent_theme', 'purple')"><span class="th-dot" style="background:#a855f7"></span>Purple</button>
+              <button id="thFuchsia" class="th-btn" onclick="saveSet('accent_theme', 'fuchsia')"><span class="th-dot" style="background:#d946ef"></span>Fuchsia</button>
+              <button id="thRose" class="th-btn" onclick="saveSet('accent_theme', 'rose')"><span class="th-dot" style="background:#f43f5e"></span>Rose</button>
+              <button id="thCrimson" class="th-btn" onclick="saveSet('accent_theme', 'crimson')"><span class="th-dot" style="background:#ef4444"></span>Crimson</button>
+              <button id="thOrange" class="th-btn" onclick="saveSet('accent_theme', 'orange')"><span class="th-dot" style="background:#f97316"></span>Orange</button>
+              <button id="thAmber" class="th-btn" onclick="saveSet('accent_theme', 'amber')"><span class="th-dot" style="background:#f59e0b"></span>Amber</button>
+              <button id="thSlate" class="th-btn" onclick="saveSet('accent_theme', 'slate')"><span class="th-dot" style="background:#cbd5e1"></span>Slate</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="tbl-title" style="padding-bottom:7px;border-bottom:1px solid var(--border);margin-bottom:4px">Storage &amp; ADB Engine</div>
+          <div class="set-row" style="flex-direction:column;align-items:stretch">
+            <div style="display:flex;justify-content:space-between;align-items:center">
+              <div><div class="set-title">Projects Output Folder</div><div class="set-desc">Where TXT reports and Master CSV logs are saved</div></div>
+              <div class="btn-group">
+                <button class="btn" onclick="pyCall('pick_projects_dir')">Change</button>
+                <button class="btn" onclick="pyCall('reset_projects_dir')">Reset</button>
+              </div>
+            </div>
+            <div id="setProjPath" class="path-box">-</div>
+          </div>
+          <div class="set-row">
+            <div><div class="set-title">ADB Engine</div><div class="set-desc">Restart server if a phone hangs or stops responding</div></div>
+            <button class="btn" onclick="pyCall('restart_adb_server')">Restart ADB</button>
+          </div>
+          <div class="set-row">
+            <div><div class="set-title">Manual Scan</div><div class="set-desc">Run a fresh diagnostic scan on the selected phone</div></div>
+            <button id="scanBtn" class="btn btn-primary btn-scan" onclick="doScan('fast_adb')">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M3 7V5a2 2 0 0 1 2-2h2M17 3h2a2 2 0 0 1 2 2v2M21 17v2a2 2 0 0 1-2 2h-2M7 21H5a2 2 0 0 1-2-2v-2"/>
+                <line x1="7" y1="12" x2="17" y2="12"/>
+              </svg>
+              Scan
+            </button>
+          </div>
+          <div class="set-row" style="flex-direction:column;align-items:stretch;gap:7px">
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:8px">
+              <div><div class="set-title">App Updates (<span id="setAppVer">v5.5</span>)</div><div class="set-desc">Check GitHub Releases and install updates automatically</div></div>
+              <div class="btn-group">
+                <button id="updCheckBtn" class="btn" onclick="doCheckUpdates()">Check Now</button>
+                <button id="updInstallBtn" class="btn btn-primary" style="display:none" onclick="doInstallUpdate()">Download &amp; Install</button>
+              </div>
+            </div>
+            <div style="display:flex;align-items:center;gap:8px">
+              <input id="setUpdateRepo" class="input-flat mono-input" style="flex:1" placeholder="GitHub repo (e.g. username/SB-Reader)" onchange="saveSet('update_repo', this.value)">
+              <label style="display:flex;align-items:center;gap:5px;font-size:11.5px;color:var(--fg-muted);white-space:nowrap;cursor:pointer">
+                <input id="setAutoUpdate" type="checkbox" checked onchange="saveSet('auto_check_updates', this.checked)" style="accent-color:var(--blue);width:14px;height:14px;cursor:pointer">
+                Auto-check
+              </label>
+            </div>
+            <div id="updStatus" class="upd-status">Enter your GitHub repo (owner/repo) to enable automatic updates.</div>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+
+</div>
+
+<script>
+  let activeTab = "overview";
+  let qrStarted = false;
+  let scanHistory = [];
+  let activeHistIdx = -1;
+  let liveActive = false;
+  let liveIntervalSec = 1;
+  let liveTempUnit = "C";
+  let liveStartMs = 0;
+  let liveSamples = [];
+  let liveTimerId = null;
+  let liveFailCount = 0;
+  let liveInFlight = false;
+  let liveGen = 0;
+  const LIVE_MAX_PTS = 90;
+
+  function updateLiveButtons() {
+    ["liveStartBtn", "perfStartBtn"].forEach(id => {
+      const btn = document.getElementById(id);
+      if (btn) {
+        btn.textContent = liveActive ? "Stop Live" : "Start Live";
+        btn.classList.toggle("btn-primary", !liveActive);
+      }
+    });
+  }
+
+  function stopLive(statusMsg) {
+    liveActive = false;
+    liveStartMs = 0;
+    liveFailCount = 0;
+    if (liveTimerId) {
+      clearTimeout(liveTimerId);
+      liveTimerId = null;
+    }
+    updateLiveButtons();
+    if (statusMsg) { const st = document.getElementById("statusText"); if (st) st.textContent = statusMsg; }
+    if (activeTab === "live" || activeTab === "performance") requestAnimationFrame(drawLiveCharts);
+  }
+
+  async function liveTick(gen) {
+    // A tick from an earlier Start/Stop run must not keep polling or schedule
+    // more ticks, or a fast Stop -> Start leaves two loops running.
+    if (!liveActive || gen !== liveGen) return;
+    if (liveInFlight) {
+      liveTimerId = setTimeout(() => liveTick(gen), liveIntervalSec * 1000);
+      return;
+    }
+    liveInFlight = true;
+    const t0 = performance.now();
+    try {
+      const res = await pyCall("poll_live_once");
+      if (!liveActive || gen !== liveGen) return;
+      if (res && res.ok && res.sample) {
+        liveFailCount = 0;
+        window.__sb.onLiveSample(res.sample);
+      } else if (res && res.busy) {
+        // Full scan in progress, skip this tick cleanly
+      } else {
+        liveFailCount += 1;
+        if (res && res.no_device) {
+          stopLive("Connect a phone first to start Live monitor");
+          return;
+        }
+        if (liveFailCount >= 3) {
+          stopLive("Live monitor stopped (device disconnected)");
+          return;
+        }
+      }
+    } catch (err) {
+      liveFailCount += 1;
+      if (liveFailCount >= 3) {
+        stopLive("Live monitor stopped");
+        return;
+      }
+    } finally {
+      liveInFlight = false;
+    }
+    if (liveActive && gen === liveGen) {
+      const spent = performance.now() - t0;
+      const delay = Math.max(200, liveIntervalSec * 1000 - spent);
+      liveTimerId = setTimeout(() => liveTick(gen), delay);
+    }
+  }
+
+  function toggleLive() {
+    if (liveActive) {
+      stopLive("Live monitor stopped");
+      return;
+    }
+    liveActive = true;
+    liveFailCount = 0;
+    liveStartMs = Date.now();
+    updateLiveButtons();
+    { const st = document.getElementById("statusText"); if (st) st.textContent = `Live streaming (${liveIntervalSec}s)`; }
+    if (activeTab === "live" || activeTab === "performance") requestAnimationFrame(drawLiveCharts);
+    liveGen += 1;
+    liveTick(liveGen);
+  }
+
+  function setLiveRate(sec) {
+    liveIntervalSec = sec;
+    [1, 2, 5].forEach(n => {
+      const a = document.getElementById("int" + n);
+      const b = document.getElementById("pint" + n);
+      if (a) a.classList.toggle("active", sec === n);
+      if (b) b.classList.toggle("active", sec === n);
+    });
+    if (liveActive) {
+      { const st = document.getElementById("statusText"); if (st) st.textContent = `Live streaming (${liveIntervalSec}s)`; }
+    }
+  }
+
+  function clearLiveGraphs() {
+    liveSamples = [];
+    liveStartMs = liveActive ? Date.now() : 0;
+    ["liveTimer", "perfTimer"].forEach(id => {
+      const el = document.getElementById(id);
+      if (el) el.textContent = "00:00 | 0 samples";
+    });
+    drawLiveCharts();
+  }
+
+  // toFixed() that never shows "-0.0" for values that round to zero
+  function fmtNum(v, decimals) {
+    const s = v.toFixed(decimals);
+    return Number(s) === 0 ? (0).toFixed(decimals) : s;
+  }
+
+  // Watts: 2 decimals under 1 W so small idle draw isn't shown as 0.0
+  function fmtWatts(v) {
+    const s = fmtNum(v, Math.abs(v) < 1 ? 2 : 1);
+    return (Number(s) > 0 ? "+" : "") + s + " W";
+  }
+
+  function fmtLiveTemp(c) {
+    if (c === null || c === undefined) return "-";
+    if (liveTempUnit === "F") return (c * 9 / 5 + 32).toFixed(1) + " °F";
+    return c.toFixed(1) + " °C";
+  }
+
+  function fmtClock(ms) {
+    const d = new Date(ms);
+    const hh = String(d.getHours()).padStart(2, "0");
+    const mm = String(d.getMinutes()).padStart(2, "0");
+    const ss = String(d.getSeconds()).padStart(2, "0");
+    return `${hh}:${mm}:${ss}`;
+  }
+
+  function getThemeChartColors() {
+    const cs = getComputedStyle(document.body);
+    return [
+      (cs.getPropertyValue("--chart-1") || "#22c55e").trim(),
+      (cs.getPropertyValue("--chart-2") || "#06b6d4").trim(),
+      (cs.getPropertyValue("--chart-3") || "#eab308").trim(),
+      (cs.getPropertyValue("--chart-4") || "#3b82f6").trim(),
+    ];
+  }
+
+  function fmtTick(val, unit, decimals) {
+    if (decimals === 0) return Math.round(val) + unit;
+    const rounded = Math.round(val * 2) / 2;
+    return (Math.abs(rounded - Math.round(rounded)) < 0.01 ? Math.round(rounded).toString() : rounded.toFixed(1)) + unit;
+  }
+
+  function computeCleanBounds(kind, rawMin, rawMax) {
+    // Returns { mn, mx, steps } with clean human-readable tick intervals and outlier auto-expansion
+    if (kind === "percent") {
+      return { mn: 0, mx: 100, steps: 4 }; // 0, 25, 50, 75, 100%
+    }
+    if (kind === "voltage") {
+      let mx = 6;
+      while (rawMax > mx) mx += 2;
+      return { mn: 0, mx: mx, steps: 4 }; // 0, 1.5, 3, 4.5, 6 V (always starts at 0 V)
+    }
+    if (kind === "temp_c") {
+      let mn = 20, mx = 40;
+      while (rawMin < mn) mn -= 5;
+      while (rawMax > mx) mx += 5;
+      const span = mx - mn;
+      const step = Math.max(5, Math.ceil((span / 4) / 5) * 5);
+      mx = mn + step * 4;
+      return { mn, mx, steps: 4 }; // 20, 25, 30, 35, 40 C
+    }
+    if (kind === "temp_f") {
+      let mn = 60, mx = 100;
+      while (rawMin < mn) mn -= 10;
+      while (rawMax > mx) mx += 10;
+      const span = mx - mn;
+      const step = Math.max(10, Math.ceil((span / 4) / 10) * 10);
+      mx = mn + step * 4;
+      return { mn, mx, steps: 4 }; // 60, 70, 80, 90, 100 F
+    }
+    if (kind === "power") {
+      // Nice 0.5 / 1 / 2 / 5 / 10 W steps anchored at 0 W
+      const presetsDis = [4, 6, 8, 10, 12, 16, 20, 30, 40];
+      const presetsChg = [10, 20, 30, 40, 60, 80, 100];
+      if (rawMax <= 0.1) {
+        const lim = presetsDis.find(p => Math.abs(rawMin) <= p) || Math.ceil(Math.abs(rawMin) / 10) * 10;
+        return { mn: -lim, mx: 0, steps: 4 }; // e.g. 0, -1, -2, -3, -4 W
+      }
+      if (rawMin >= -0.1) {
+        const lim = presetsChg.find(p => rawMax <= p) || Math.ceil(rawMax / 20) * 20;
+        return { mn: 0, mx: lim, steps: 4 }; // e.g. 0, 2.5, 5, 7.5, 10 W
+      }
+      const peak = Math.max(Math.abs(rawMin), Math.abs(rawMax));
+      const half = [2, 4, 5, 10, 15, 20, 30, 50].find(p => peak <= p) || Math.ceil(peak / 10) * 10;
+      return { mn: -half, mx: half, steps: 4 };
+    }
+    if (kind === "current") {
+      // Nice 250 / 500 / 1000 mA steps anchored at 0 mA
+      const presetsDis = [1000, 2000, 3000, 4000, 6000];
+      const presetsChg = [2000, 4000, 6000, 8000, 10000];
+      if (rawMax <= 20) {
+        const lim = presetsDis.find(p => Math.abs(rawMin) <= p) || Math.ceil(Math.abs(rawMin) / 1000) * 1000;
+        return { mn: -lim, mx: 0, steps: 4 }; // e.g. 0, -250, -500, -750, -1000 mA
+      }
+      if (rawMin >= -20) {
+        const lim = presetsChg.find(p => rawMax <= p) || Math.ceil(rawMax / 2000) * 2000;
+        return { mn: 0, mx: lim, steps: 4 }; // e.g. 0, 500, 1000, 1500, 2000 mA
+      }
+      const peak = Math.max(Math.abs(rawMin), Math.abs(rawMax));
+      const half = [500, 1000, 2000, 4000, 6000, 10000].find(p => peak <= p) || Math.ceil(peak / 2000) * 2000;
+      return { mn: -half, mx: half, steps: 4 };
+    }
+    return { mn: rawMin, mx: rawMax, steps: 4 };
+  }
+
+  function drawSingleChart(canvasId, rangeId, vals, times, color, unit, decimals, kind) {
+    const canvas = document.getElementById(canvasId);
+    if (!canvas) return;
+    const rect = canvas.getBoundingClientRect();
+    if (rect.width < 10 || rect.height < 10) return;
+    const dpr = window.devicePixelRatio || 1;
+    const w = Math.round(rect.width * dpr);
+    const h = Math.round(rect.height * dpr);
+    if (canvas.width !== w || canvas.height !== h) {
+      canvas.width = w;
+      canvas.height = h;
+    }
+    const ctx = canvas.getContext("2d");
+    ctx.save();
+    ctx.scale(dpr, dpr);
+    const W = rect.width;
+    const H = rect.height;
+    ctx.clearRect(0, 0, W, H);
+
+    const padL = 60, padR = 10, padT = 8, padB = 20;
+    const cw = W - padL - padR;
+    const ch = H - padT - padB;
+
+    const valid = vals.filter(v => v !== null && v !== undefined && !isNaN(v));
+    const rangeEl = rangeId ? document.getElementById(rangeId) : null;
+
+    const rawMin = valid.length ? Math.min(...valid) : 0;
+    const rawMax = valid.length ? Math.max(...valid) : 0;
+    const bounds = computeCleanBounds(kind, rawMin, rawMax);
+    const mn = bounds.mn, mx = bounds.mx, steps = bounds.steps || 4;
+
+    // Horizontal gridlines + Y-axis labels
+    const _cs = getComputedStyle(document.body);
+    const gridCol = (_cs.getPropertyValue("--chart-grid") || "rgba(255,255,255,0.07)").trim();
+    const lblCol = (_cs.getPropertyValue("--chart-label") || "#9a9a9a").trim();
+    const emptyCol = (_cs.getPropertyValue("--chart-empty") || "#8a8a8a").trim();
+    ctx.strokeStyle = gridCol;
+    ctx.lineWidth = 1;
+    ctx.font = "10px 'Segoe UI', sans-serif";
+    ctx.fillStyle = lblCol;
+    ctx.textAlign = "right";
+    ctx.textBaseline = "middle";
+    for (let i = 0; i <= steps; i++) {
+      const y = padT + (ch * i) / steps;
+      ctx.beginPath();
+      ctx.moveTo(padL, y);
+      ctx.lineTo(padL + cw, y);
+      ctx.stroke();
+      const val = mx - ((mx - mn) * i) / steps;
+      ctx.fillText(fmtTick(val, unit, decimals), padL - 6, y);
+    }
+
+    // Vertical gridlines
+    for (let i = 0; i <= 3; i++) {
+      const x = padL + (cw * i) / 3;
+      ctx.beginPath();
+      ctx.moveTo(x, padT);
+      ctx.lineTo(x, padT + ch);
+      ctx.stroke();
+    }
+
+    if (valid.length < 2) {
+      if (rangeEl) rangeEl.textContent = "";
+      ctx.fillStyle = emptyCol;
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.font = "11px 'Segoe UI', sans-serif";
+      ctx.fillText(liveActive ? "Collecting..." : "Click Start Live", padL + cw / 2, padT + ch / 2);
+      ctx.restore();
+      return;
+    }
+
+    const latest = valid[valid.length - 1];
+    if (rangeEl) {
+      rangeEl.textContent = `Now: ${fmtNum(latest, decimals)}${unit}  (${fmtNum(rawMin, decimals)} to ${fmtNum(rawMax, decimals)}${unit})`;
+    }
+
+    // X-axis time labels (bottom)
+    const nPts = vals.length;
+    const stepX = cw / Math.max(1, nPts - 1);
+    ctx.fillStyle = lblCol;
+    ctx.font = "10px 'Segoe UI', sans-serif";
+    ctx.textBaseline = "top";
+    const xTicks = [0, Math.floor((nPts - 1) / 3), Math.floor(((nPts - 1) * 2) / 3), nPts - 1];
+    xTicks.forEach((idx, ti) => {
+      const ts = times[idx];
+      if (!ts) return;
+      const x = padL + idx * stepX;
+      ctx.textAlign = ti === 0 ? "left" : (ti === xTicks.length - 1 ? "right" : "center");
+      ctx.fillText(fmtClock(ts), x, padT + ch + 5);
+    });
+
+    // Plot series line
+    ctx.beginPath();
+    let started = false;
+    let firstX = 0, lastX = 0, lastY = 0;
+    vals.forEach((v, i) => {
+      if (v === null || v === undefined || isNaN(v)) return;
+      const x = padL + i * stepX;
+      const clamped = Math.max(mn, Math.min(mx, v));
+      const y = padT + ch - ((clamped - mn) / (mx - mn)) * ch;
+      if (!started) { ctx.moveTo(x, y); firstX = x; started = true; }
+      else ctx.lineTo(x, y);
+      lastX = x;
+      lastY = y;
+    });
+    ctx.strokeStyle = color;
+    ctx.lineWidth = 2;
+    ctx.lineJoin = "round";
+    ctx.stroke();
+
+    if (started) {
+      // Fill toward zero baseline when 0 is inside the chart, else toward bottom
+      const zeroY = (mn <= 0 && mx >= 0) ? (padT + ch - ((0 - mn) / (mx - mn)) * ch) : (padT + ch);
+      ctx.lineTo(lastX, zeroY);
+      ctx.lineTo(firstX, zeroY);
+      ctx.closePath();
+      const grad = ctx.createLinearGradient(0, padT, 0, padT + ch);
+      grad.addColorStop(0, color + "33");
+      grad.addColorStop(1, color + "08");
+      ctx.fillStyle = grad;
+      ctx.fill();
+
+      // Highlight latest sample dot
+      ctx.beginPath();
+      ctx.arc(lastX, lastY, 3, 0, Math.PI * 2);
+      ctx.fillStyle = color;
+      ctx.fill();
+    }
+    ctx.restore();
+  }
+
+  function drawLiveCharts() {
+    if (document.hidden) return;
+    const [c1, c2, c3, c4] = getThemeChartColors();
+    const times = liveSamples.map(s => s._ts || Date.now());
+
+    if (activeTab === "live") {
+      const watts = liveSamples.map(s => s.power_w);
+      const currs = liveSamples.map(s => s.current_ma);
+      const temps = liveSamples.map(s => s.temp_c === null || s.temp_c === undefined ? null : (liveTempUnit === "F" ? (s.temp_c * 9 / 5 + 32) : s.temp_c));
+      const volts = liveSamples.map(s => s.voltage_v);
+      drawSingleChart("chartPower", "chPowerRange", watts, times, c1, " W", 1, "power");
+      drawSingleChart("chartCurrent", "chCurrRange", currs, times, c2, " mA", 0, "current");
+      drawSingleChart("chartTemp", "chTempRange", temps, times, c3, liveTempUnit === "F" ? " °F" : " °C", 1, liveTempUnit === "F" ? "temp_f" : "temp_c");
+      drawSingleChart("chartVolt", "chVoltRange", volts, times, c4, " V", 2, "voltage");
+    } else if (activeTab === "performance") {
+      const cpus = liveSamples.map(s => s.cpu_pct);
+      const rams = liveSamples.map(s => s.ram_pct);
+      drawSingleChart("chartCpu", "chCpuRange", cpus, times, c1, "%", 0, "percent");
+      drawSingleChart("chartRam", "chRamRange", rams, times, c2, "%", 0, "percent");
+    }
+  }
+
+  document.addEventListener("visibilitychange", () => {
+    if (!document.hidden && (activeTab === "live" || activeTab === "performance")) {
+      requestAnimationFrame(drawLiveCharts);
+    }
+  });
+
+  let _resizeRaf = false;
+  window.addEventListener("resize", () => {
+    if (_resizeRaf || (activeTab !== "live" && activeTab !== "performance")) return;
+    _resizeRaf = true;
+    requestAnimationFrame(() => {
+      _resizeRaf = false;
+      drawLiveCharts();
+    });
+  });
+
+
+  document.querySelectorAll(".nav-tab").forEach(btn => {
+    btn.addEventListener("click", () => switchTab(btn.dataset.tab));
+  });
+
+  async function loadQr() {
+    try {
+      const res = await pyCall("restart_qr");
+      if (res && res.svg) {
+        qrStarted = true;
+        document.getElementById("qrBox").innerHTML = res.svg;
+        window.__sb.setWifiStatus(res.status || "Waiting for QR scan...", "", "");
+      }
+    } catch (e) {}
+  }
+
+  function switchTab(tab) {
+    const prevTab = activeTab;
+    activeTab = tab;
+    document.querySelectorAll(".nav-tab").forEach(b => b.classList.toggle("active", b.dataset.tab === tab));
+    document.querySelectorAll(".page").forEach(p => p.classList.toggle("active", p.id === "page-" + tab));
+    if (prevTab === "wireless" && tab !== "wireless" && qrStarted) {
+      qrStarted = false;
+      pyCall("stop_qr");
+    }
+    if (tab === "wireless" && !qrStarted) {
+      loadQr();
+    }
+    if (tab === "live" || tab === "performance") {
+      requestAnimationFrame(drawLiveCharts);
+    }
+  }
+
+  const TAURI_ARG_MAP = {
+    start_scan: (a) => ({ strategy: a[0] || "fast_adb", userLabelInput: a[1] || "", phoneChoice: a[2] || "" }),
+    select_device: (a) => ({ name: a[0] || "" }),
+    update_setting: (a) => ({ key: a[0] || "", value: a[1] }),
+    select_history_report: (a) => ({ plainText: a[0] || "" }),
+    wireless_pair: (a) => ({ addr: a[0] || "", code: a[1] || "" }),
+    wireless_connect: (a) => ({ addr: a[0] || "" }),
+    refresh_devices: (a) => ({ silent: !!a[0] }),
+    check_for_updates: (a) => ({ repoOverride: a[0] !== undefined ? a[0] : null }),
+  };
+
+  function pyCall(fn, ...args) {
+    if (window.__TAURI__ && window.__TAURI__.core && window.__TAURI__.core.invoke) {
+      const mapper = TAURI_ARG_MAP[fn];
+      const payload = mapper ? mapper(args) : {};
+      return window.__TAURI__.core.invoke(fn, payload);
+    }
+    if (window.pywebview && window.pywebview.api && window.pywebview.api[fn]) {
+      return window.pywebview.api[fn](...args);
+    }
+    return Promise.resolve(null);
+  }
+
+  function doScan(strategy) {
+    const label = document.getElementById("labelInput").value || "";
+    const dev = document.getElementById("devSelect").value || "";
+    pyCall("start_scan", strategy, label, dev);
+  }
+
+  function onDeviceSelected() {
+    pyCall("select_device", document.getElementById("devSelect").value || "");
+  }
+
+  function onAutoScanToggle() {
+    const el = document.getElementById("autoScanChk");
+    if (!el) return;
+    const val = el.checked;
+    document.getElementById("setAutoScan").checked = val;
+    pyCall("update_setting", "auto_scan", val);
+  }
+
+  function saveSet(key, val) {
+    if (key === "auto_scan") { const c = document.getElementById("autoScanChk"); if (c) c.checked = !!val; }
+    if (key === "color_mode") {
+      const isLight = val === "light";
+      document.body.classList.toggle("mode-light", isLight);
+      const md = document.getElementById("modeDark");
+      const ml = document.getElementById("modeLight");
+      if (md) md.classList.toggle("active", !isLight);
+      if (ml) ml.classList.toggle("active", isLight);
+      if (activeTab === "live" || activeTab === "performance") requestAnimationFrame(drawLiveCharts);
+    }
+    if (key === "accent_theme") {
+      const thMap = { emerald: "thEmerald", teal: "thTeal", cyan: "thCyan", blue: "thBlue", indigo: "thIndigo", purple: "thPurple", fuchsia: "thFuchsia", rose: "thRose", crimson: "thCrimson", orange: "thOrange", amber: "thAmber", slate: "thSlate" };
+      Object.entries(thMap).forEach(([k, id]) => {
+        const el = document.getElementById(id);
+        if (el) el.classList.toggle("active", (val || "emerald") === k);
+      });
+      document.body.classList.remove("theme-teal", "theme-cyan", "theme-blue", "theme-indigo", "theme-purple", "theme-fuchsia", "theme-rose", "theme-crimson", "theme-orange", "theme-amber", "theme-slate");
+      if (val && val !== "emerald") document.body.classList.add("theme-" + val);
+      if (activeTab === "live" || activeTab === "performance") requestAnimationFrame(drawLiveCharts);
+    }
+    pyCall("update_setting", key, val);
+  }
+
+  function doManualPair() {
+    pyCall("wireless_pair", document.getElementById("pairAddr").value, document.getElementById("pairCode").value);
+  }
+
+  function doManualConnect() {
+    pyCall("wireless_connect", document.getElementById("connAddr").value);
+  }
+
+  async function doCopy() {
+    const res = await pyCall("copy_report");
+    if (res && res.ok) {
+      const btn = document.getElementById("copyBtn");
+      btn.textContent = "Copied";
+      setTimeout(() => { btn.textContent = "Copy"; }, 1300);
+    }
+  }
+
+  function escHtml(s) {
+    return String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+  }
+
+  function renderStructuredLog(rawText) {
+    const box = document.getElementById("logViewer");
+    const lines = String(rawText || "").split(/\r?\n/);
+    let html = "";
+    lines.forEach((line, idx) => {
+      const s = line.trim();
+      if (!s) return;
+      if (idx === 0) {
+        html += `<div class="log-banner">${escHtml(s)}</div>`;
+      } else if (s.startsWith("[Saved]")) {
+        html += `<div class="log-saved">${escHtml(s)}</div>`;
+      } else if (!s.includes(":") || s.startsWith("http")) {
+        const cls = s.toUpperCase() === "BATTERY" ? " bat" : "";
+        html += `<div class="log-sec${cls}">${escHtml(s)}</div>`;
+      } else {
+        const p = line.indexOf(":");
+        const k = line.slice(0, p).trim();
+        const v = line.slice(p + 1).trim();
+        const hi = (k === "Battery Health" || k === "Device Model") ? " hi" : "";
+        html += `<div class="log-row"><span class="log-k">${escHtml(k)}</span><span class="log-v${hi}">${escHtml(v)}</span></div>`;
+      }
+    });
+    box.innerHTML = html;
+  }
+
+  function renderHistory() {
+    const lay = document.getElementById("logLayout");
+    const list = document.getElementById("histList");
+    lay.classList.toggle("with-hist", scanHistory.length > 0);
+    list.innerHTML = "";
+    scanHistory.forEach((item, idx) => {
+      const btn = document.createElement("button");
+      btn.className = "hist-item" + (idx === activeHistIdx ? " active" : "");
+      btn.innerHTML = `<div class="hist-m"><span>${escHtml(item.model)}</span><span style="color:var(--accent-bat)">${escHtml(item.health)}</span></div><div class="hist-t">${escHtml(item.time)}</div>`;
+      btn.onclick = () => {
+        activeHistIdx = idx;
+        renderHistory();
+        renderStructuredLog(item.text);
+        pyCall("select_history_report", item.plain);
+      };
+      list.appendChild(btn);
+    });
+  }
+
+  function applySettingsUI(s) {
+    { const c = document.getElementById("autoScanChk"); if (c) c.checked = !!s.auto_scan; }
+    document.getElementById("setAutoScan").checked = !!s.auto_scan;
+    document.getElementById("setAutoSwitch").checked = !!s.auto_switch_overview;
+    document.getElementById("unitC").classList.toggle("active", s.temp_unit !== "F");
+    document.getElementById("unitF").classList.toggle("active", s.temp_unit === "F");
+    liveTempUnit = s.temp_unit === "F" ? "F" : "C";
+    if (activeTab === "live" || activeTab === "performance") drawLiveCharts();
+    const thMap = { emerald: "thEmerald", teal: "thTeal", cyan: "thCyan", blue: "thBlue", indigo: "thIndigo", purple: "thPurple", fuchsia: "thFuchsia", rose: "thRose", crimson: "thCrimson", orange: "thOrange", amber: "thAmber", slate: "thSlate" };
+    Object.entries(thMap).forEach(([k, id]) => {
+      const el = document.getElementById(id);
+      if (el) el.classList.toggle("active", (s.accent_theme || "emerald") === k);
+    });
+    document.body.classList.remove("theme-teal", "theme-cyan", "theme-blue", "theme-indigo", "theme-purple", "theme-fuchsia", "theme-rose", "theme-crimson", "theme-orange", "theme-amber", "theme-slate");
+    if (s.accent_theme && s.accent_theme !== "emerald") {
+      document.body.classList.add("theme-" + s.accent_theme);
+    }
+    if (activeTab === "live" || activeTab === "performance") requestAnimationFrame(drawLiveCharts);
+    const isLight = s.color_mode === "light";
+    document.body.classList.toggle("mode-light", isLight);
+    const md = document.getElementById("modeDark");
+    const ml = document.getElementById("modeLight");
+    if (md) md.classList.toggle("active", !isLight);
+    if (ml) ml.classList.toggle("active", isLight);
+    const repoEl = document.getElementById("setUpdateRepo");
+    if (repoEl && document.activeElement !== repoEl) repoEl.value = s.update_repo || "";
+    const autoUpd = document.getElementById("setAutoUpdate");
+    if (autoUpd && s.auto_check_updates !== undefined) autoUpd.checked = !!s.auto_check_updates;
+    const verEl = document.getElementById("setAppVer");
+    if (verEl && s.app_version) verEl.textContent = s.app_version;
+    if (s.projects_dir) {
+      document.getElementById("setProjPath").textContent = s.projects_dir;
+      document.getElementById("guideOutPath").textContent = "Outputs: " + s.projects_dir + " (report .txt + Master Log .txt & .csv)";
+    }
+  }
+
+  function doCheckUpdates() {
+    const repo = (document.getElementById("setUpdateRepo").value || "").trim();
+    const st = document.getElementById("updStatus");
+    const btn = document.getElementById("updCheckBtn");
+    if (st) { st.className = "upd-status"; st.textContent = "Checking GitHub Releases..."; }
+    if (btn) btn.disabled = true;
+    pyCall("check_for_updates", repo);
+  }
+
+  function doInstallUpdate() {
+    const st = document.getElementById("updStatus");
+    const btn = document.getElementById("updInstallBtn");
+    if (st) { st.className = "upd-status"; st.textContent = "Downloading installer..."; }
+    if (btn) btn.disabled = true;
+    pyCall("install_update");
+  }
+
+  function hideBootOverlay() {
+    const ov = document.getElementById("bootOverlay");
+    if (ov && !ov.classList.contains("hidden")) {
+      ov.classList.add("hidden");
+    }
+  }
+
+  window.__sb = {
+    init(cfg) {
+      renderStructuredLog(cfg.welcome || "");
+      { const st = document.getElementById("statusText"); if (st) st.textContent = cfg.status || "Ready"; }
+      if (cfg.has_pdf) document.getElementById("pdfBtn").style.display = "inline-flex";
+      if (cfg.settings) applySettingsUI(cfg.settings);
+    },
+    bootStatus(msg, done) {
+      const sub = document.getElementById("bootSub");
+      if (sub && msg) sub.textContent = msg;
+      if (done) hideBootOverlay();
+    },
+    setLiveState(active, intervalSec) {
+      liveActive = !!active;
+      if (intervalSec) setLiveRate(intervalSec);
+      if (liveActive && !liveStartMs) liveStartMs = Date.now();
+      if (!liveActive) liveStartMs = 0;
+      updateLiveButtons();
+      if (activeTab === "live" || activeTab === "performance") requestAnimationFrame(drawLiveCharts);
+    },
+    clearLive() {
+      clearLiveGraphs();
+    },
+    onLiveSample(d) {
+      if (!d) return;
+      d._ts = Date.now();
+      liveSamples.push(d);
+      if (liveSamples.length > LIVE_MAX_PTS) liveSamples.shift();
+
+      const elapsed = liveStartMs ? Math.max(0, Math.floor((Date.now() - liveStartMs) / 1000)) : 0;
+      const mm = String(Math.floor(elapsed / 60)).padStart(2, "0");
+      const ss = String(elapsed % 60).padStart(2, "0");
+      const timerTxt = `${mm}:${ss} | ${liveSamples.length} samples`;
+      ["liveTimer", "perfTimer"].forEach(id => {
+        const el = document.getElementById(id);
+        if (el) el.textContent = timerTxt;
+      });
+
+      // Metric tiles
+      document.getElementById("lvLevel").textContent = d.level !== null && d.level !== undefined ? d.level + "%" : "-";
+      if (d.charge_counter_mah && d.max_mah) {
+        document.getElementById("lvLevelSub").textContent = `${d.charge_counter_mah} / ${d.max_mah} mAh`;
+      } else if (d.charge_counter_mah) {
+        document.getElementById("lvLevelSub").textContent = `${d.charge_counter_mah} mAh`;
+      } else {
+        document.getElementById("lvLevelSub").textContent = "-";
+      }
+
+      const pwEl = document.getElementById("lvPower");
+      if (d.power_w !== null && d.power_w !== undefined) {
+        pwEl.textContent = fmtWatts(d.power_w);
+        pwEl.style.color = d.power_w > 0 ? "var(--accent-bat)" : "var(--fg-title)";
+        const pws = liveSamples.map(x => x.power_w).filter(x => x !== null && x !== undefined);
+        const pk = pws.length ? Math.max(...pws.map(Math.abs)) : Math.abs(d.power_w);
+        document.getElementById("lvPowerSub").textContent = `Peak: ${pk.toFixed(1)} W`;
+      } else {
+        pwEl.textContent = "-";
+        document.getElementById("lvPowerSub").textContent = "Peak: -";
+      }
+
+      const curEl = document.getElementById("lvCurr");
+      if (d.current_ma !== null && d.current_ma !== undefined) {
+        const sign = d.current_ma > 0 ? "+" : "";
+        curEl.textContent = `${sign}${d.current_ma} mA`;
+        curEl.style.color = d.current_ma > 0 ? "var(--accent-bat)" : "var(--fg-title)";
+        const cs = liveSamples.map(x => x.current_ma).filter(x => x !== null && x !== undefined);
+        const avg = cs.length ? Math.round(cs.reduce((a, b) => a + b, 0) / cs.length) : d.current_ma;
+        document.getElementById("lvCurrSub").textContent = `Avg: ${avg > 0 ? "+" : ""}${avg} mA`;
+      } else {
+        curEl.textContent = "-";
+        document.getElementById("lvCurrSub").textContent = "Avg: -";
+      }
+
+      if (d.voltage_v !== null && d.voltage_v !== undefined) {
+        document.getElementById("lvVolt").textContent = `${d.voltage_v.toFixed(3)} V`;
+      } else {
+        document.getElementById("lvVolt").textContent = "-";
+      }
+
+      if (d.temp_c !== null && d.temp_c !== undefined) {
+        document.getElementById("lvTemp").textContent = fmtLiveTemp(d.temp_c);
+        const ts = liveSamples.map(x => x.temp_c).filter(x => x !== null && x !== undefined);
+        if (ts.length) {
+          document.getElementById("lvTempSub").textContent = `Peak: ${fmtLiveTemp(Math.max(...ts))}`;
+        }
+      } else {
+        document.getElementById("lvTemp").textContent = "-";
+      }
+
+      // System strip
+      if (d.cpu_pct !== null && d.cpu_pct !== undefined) {
+        document.getElementById("lvCpuTxt").textContent = `${d.cpu_pct}%`;
+        document.getElementById("lvCpuFill").style.width = `${d.cpu_pct}%`;
+      }
+      if (d.ram_used_gb !== null && d.ram_total_gb !== null) {
+        document.getElementById("lvRamTxt").textContent = `${d.ram_used_gb} / ${d.ram_total_gb} GB (${d.ram_pct}%)`;
+        document.getElementById("lvRamFill").style.width = `${d.ram_pct}%`;
+      }
+      document.getElementById("lvEtaTxt").textContent = d.eta_text || "-";
+
+      // Also live-update Overview telemetry fields seamlessly!
+      if (d.temp_c !== null && d.temp_c !== undefined) {
+        const tStr = fmtLiveTemp(d.temp_c);
+        document.getElementById("chipTemp").textContent = tStr;
+        document.getElementById("kvTemp").textContent = tStr;
+      }
+      if (d.voltage_v !== null && d.voltage_v !== undefined) {
+        document.getElementById("chipVolt").textContent = `${d.voltage_v.toFixed(3)} V`;
+        const vTxt = d.current_ma !== null && d.current_ma !== undefined
+          ? `${d.voltage_v.toFixed(3)} V / ${d.current_ma > 0 ? "+" : ""}${d.current_ma} mA`
+          : `${d.voltage_v.toFixed(3)} V`;
+        document.getElementById("kvVolt").textContent = vTxt;
+      }
+      if (d.status && d.status !== "Unknown") {
+        document.getElementById("chipStatus").textContent = d.status;
+        document.getElementById("kvStatus").textContent = d.status;
+      }
+      if (d.power_source && d.status && d.status !== "Unknown") {
+        document.getElementById("kvStatus").textContent = `${d.status} (${d.power_source})`;
+      }
+      if (d.level !== null && d.level !== undefined) {
+        const bf = document.getElementById("batBarFill");
+        bf.className = "bar-fill " + (d.level >= 25 ? "bat-ok" : (d.level >= 15 ? "bat-warn" : "bat-bad"));
+        bf.style.width = `${d.level}%`;
+        document.querySelectorAll("#batRuler .tick-cell").forEach(el => {
+          const t = parseInt(el.dataset.t, 10);
+          el.classList.toggle("lit", d.level >= t);
+        });
+        const parts = [];
+        if (d.charge_counter_mah && d.max_mah) parts.push(`${d.charge_counter_mah} / ${d.max_mah} mAh`);
+        else if (d.charge_counter_mah) parts.push(`${d.charge_counter_mah} mAh`);
+        if (d.power_w !== null && d.power_w !== undefined) parts.push(fmtWatts(d.power_w));
+        document.getElementById("batBarTitle").textContent = parts.length ? `Battery Level: ${parts.join(" | ")}` : "Battery Level";
+      }
+
+      if (activeTab === "live" || activeTab === "performance") requestAnimationFrame(drawLiveCharts);
+    },
+    applySettings(s) {
+      applySettingsUI(s);
+    },
+    onUpdateCheck(res) {
+      const btn = document.getElementById("updCheckBtn");
+      const inst = document.getElementById("updInstallBtn");
+      const st = document.getElementById("updStatus");
+      const badge = document.getElementById("updateBadge");
+      if (btn) btn.disabled = false;
+      if (!res || !res.ok) {
+        if (st) { st.className = "upd-status err"; st.textContent = (res && res.error) || "Update check failed."; }
+        if (inst) inst.style.display = "none";
+        return;
+      }
+      const info = res.info || {};
+      if (info.available) {
+        if (badge) { badge.textContent = `Update ${info.latest_version}`; badge.classList.add("visible"); }
+        if (inst) { inst.style.display = "inline-flex"; inst.disabled = false; }
+        if (st) {
+          st.className = "upd-status ok";
+          st.textContent = `New version ${info.latest_version} available (current v${info.current_version}).`;
+        }
+      } else {
+        if (badge) badge.classList.remove("visible");
+        if (inst) inst.style.display = "none";
+        if (st) {
+          st.className = "upd-status";
+          st.textContent = `Up to date (v${info.current_version}).`;
+        }
+      }
+    },
+    onUpdateInstall(res) {
+      const inst = document.getElementById("updInstallBtn");
+      const st = document.getElementById("updStatus");
+      if (!res || !res.ok) {
+        if (inst) inst.disabled = false;
+        if (st) { st.className = "upd-status err"; st.textContent = (res && res.error) || "Update download failed."; }
+        return;
+      }
+      if (st) {
+        st.className = "upd-status ok";
+        st.textContent = res.opened_browser ? "Opened release page in browser." : "Launching installer...";
+      }
+    },
+    setStatus(msg) {
+      { const st = document.getElementById("statusText"); if (st) st.textContent = msg; }
+    },
+    setBusy(busy) {
+      document.getElementById("scanBtn").disabled = busy;
+      document.getElementById("refreshBtn").disabled = busy;
+    },
+    setProgress(visible, pct, msg) {
+      const wrap = document.getElementById("progWrap");
+      if (wrap) wrap.classList.toggle("visible", !!visible);
+      if (visible) {
+        const pf = document.getElementById("progFill");
+        if (pf) pf.style.width = Math.max(0, Math.min(100, pct || 0)) + "%";
+        if (msg) { const st = document.getElementById("statusText"); if (st) st.textContent = msg; }
+      }
+    },
+    setDevices(names, selected, connText, stateClass) {
+      const dot = document.getElementById("connDot");
+      dot.className = "conn-dot" + (stateClass ? " " + stateClass : "");
+      document.getElementById("connLbl").textContent = connText;
+      const sel = document.getElementById("devSelect");
+      const curOpts = Array.from(sel.options).map(o => o.value);
+      const sameList = curOpts.length === names.length && curOpts.every((v, i) => v === names[i]);
+      if (!sameList) {
+        sel.innerHTML = "";
+        names.forEach(n => {
+          const opt = document.createElement("option");
+          opt.value = n;
+          opt.textContent = n;
+          if (n === selected) opt.selected = true;
+          sel.appendChild(opt);
+        });
+      } else if (selected && sel.value !== selected) {
+        sel.value = selected;
+      }
+      sel.classList.toggle("visible", names.length > 1);
+    },
+    setLabelIfEmpty(owner) {
+      const inp = document.getElementById("labelInput");
+      if (!inp.value.trim() && owner) inp.value = owner;
+    },
+    switchTab(tab) {
+      switchTab(tab);
+    },
+    setQr(svgMarkup) {
+      document.getElementById("qrBox").innerHTML = svgMarkup;
+    },
+    setWifiStatus(msg, state, prefillConnect) {
+      const el = document.getElementById("wifiStatus");
+      el.textContent = msg;
+      el.className = "wifi-status" + (state ? " " + state : "");
+      if (prefillConnect) {
+        const c = document.getElementById("connAddr");
+        if (!c.value.trim()) c.value = prefillConnect;
+      }
+    },
+    setLog(text, histEntry) {
+      renderStructuredLog(text);
+      if (histEntry) {
+        const k = histEntry.key || histEntry.model;
+        scanHistory = scanHistory.filter(x => (x.key || x.model) !== k);
+        scanHistory.unshift(histEntry);
+        if (scanHistory.length > 30) scanHistory.pop();
+        activeHistIdx = 0;
+        renderHistory();
+      }
+    },
+    updateOverview(d) {
+      const hb = document.getElementById("healthBig");
+      hb.textContent = d.health_big;
+      hb.style.color = d.health_color;
+
+      const gp = document.getElementById("gradePill");
+      gp.textContent = d.grade_text;
+      gp.className = "grade-pill " + (d.grade_cls || "");
+
+      document.getElementById("deviceTitle").textContent = d.device_title;
+      document.getElementById("chipSoh").textContent = d.chip_soh;
+      document.getElementById("chipTemp").textContent = d.chip_temp;
+      document.getElementById("chipVolt").textContent = d.chip_volt;
+      document.getElementById("chipStatus").textContent = d.chip_status;
+
+      document.getElementById("batBarTitle").textContent = d.bat_bar_title;
+      const bf = document.getElementById("batBarFill");
+      bf.className = "bar-fill " + (d.bat_bar_cls || "bat-ok");
+      bf.style.width = d.bat_pct + "%";
+
+      document.querySelectorAll("#batRuler .tick-cell").forEach(el => {
+        const t = parseInt(el.dataset.t, 10);
+        el.classList.toggle("lit", d.bat_pct >= t);
+      });
+
+      document.getElementById("stBarTitle").textContent = d.st_bar_title;
+      document.getElementById("stBarSub").textContent = d.st_bar_sub;
+      document.getElementById("stBarFill").style.width = d.st_pct + "%";
+
+      const kvSoh = document.getElementById("kvSoh");
+      kvSoh.innerHTML = d.grade_cls
+        ? `<span class="val-pill ${d.grade_cls}">${escHtml(d.kv_soh)}</span>`
+        : escHtml(d.kv_soh);
+
+      document.getElementById("kvCycles").textContent = d.kv_cycles;
+      document.getElementById("kvCap").textContent = d.kv_cap;
+      document.getElementById("kvVolt").textContent = d.kv_volt;
+      document.getElementById("kvTemp").textContent = d.kv_temp;
+      document.getElementById("kvStatus").textContent = d.kv_status;
+
+      document.getElementById("kvModel").textContent = d.kv_model;
+      document.getElementById("kvFirmware").textContent = d.stat_firmware || "-";
+      document.getElementById("kvOs").textContent = d.kv_os;
+      document.getElementById("kvPatch").textContent = d.kv_patch;
+      document.getElementById("kvRam").textContent = d.kv_ram;
+      document.getElementById("kvScreen").textContent = d.kv_screen || "-";
+    }
+  };
+
+  let _readySent = false;
+
+  function dispatchBackendEvent(item) {
+    const fn = item && item[0];
+    const args = (item && item[1]) || [];
+    if (fn && window.__sb && typeof window.__sb[fn] === "function") {
+      try { window.__sb[fn](...args); } catch (e) {}
+    }
+  }
+
+  async function notifyReady() {
+    if (_readySent) return;
+    if (!(window.__TAURI__ && window.__TAURI__.core && window.__TAURI__.core.invoke)) {
+      setTimeout(notifyReady, 50);
+      return;
+    }
+    _readySent = true;
+    try {
+      if (window.__TAURI__.event && window.__TAURI__.event.listen) {
+        await window.__TAURI__.event.listen("sb-event", (evt) => {
+          dispatchBackendEvent(evt.payload);
+        });
+      }
+      const cfg = await pyCall("on_ready");
+      if (cfg && window.__sb && window.__sb.init) {
+        window.__sb.init(cfg);
+      }
+    } catch (e) {
+      _readySent = false;
+      setTimeout(notifyReady, 200);
+      return;
+    }
+    // Native WebView2 paints immediately; start ADB discovery in background
+    hideBootOverlay();
+    pyCall("begin_adb_startup");
+  }
+  document.addEventListener("DOMContentLoaded", notifyReady);
+  notifyReady();
+  setTimeout(hideBootOverlay, 1200);
+</script>
+</body>
+</html>

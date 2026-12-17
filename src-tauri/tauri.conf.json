@@ -1,0 +1,63 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "SB-Reader",
+  "version": "5.5.0",
+  "identifier": "com.sbreader.app",
+  "build": {
+    "frontendDist": "../frontend"
+  },
+  "app": {
+    "withGlobalTauri": true,
+    "windows": [
+      {
+        "label": "main",
+        "title": "SB-Reader v5.5",
+        "width": 1040,
+        "height": 620,
+        "minWidth": 880,
+        "minHeight": 560,
+        "resizable": true,
+        "theme": "Dark",
+        "backgroundColor": "#1e1e1e"
+      }
+    ],
+    "security": {
+      "csp": null
+    }
+  },
+  "bundle": {
+    "active": true,
+    "targets": "all",
+    "icon": [
+      "icons/32x32.png",
+      "icons/128x128.png",
+      "icons/128x128@2x.png",
+      "icons/icon.ico",
+      "icons/icon.png"
+    ],
+    "resources": [
+      "SB_Reader_Operating_Procedure.pdf"
+    ],
+    "windows": {
+      "webviewInstallMode": {
+        "type": "downloadBootstrapper",
+        "silent": true
+      },
+      "nsis": {
+        "installMode": "both",
+        "installerIcon": "icons/icon.ico",
+        "headerImage": "windows/nsis-header.bmp",
+        "sidebarImage": "windows/nsis-sidebar.bmp",
+        "compression": "lzma",
+        "installerHooks": "windows/hooks.nsi"
+      },
+      "wix": {
+        "upgradeCode": "8E4C7A21-6D9B-4F3A-9C12-5B8E7A1D3F04",
+        "bannerPath": "windows/wix-banner.bmp",
+        "dialogImagePath": "windows/wix-dialog.bmp"
+      }
+    },
+    "copyright": "Copyright (c) 2026 SB-Reader Tools",
+    "licenseFile": "windows/License.rtf"
+  }
+}

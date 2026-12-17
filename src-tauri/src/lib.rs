@@ -1,0 +1,1671 @@
+mod adb;
+mod models;
+mod parser;
+mod settings;
+mod updater;
+
+use crate::adb::{
+    adb_list_mdns_services, adb_wireless_connect, adb_wireless_disconnect_all, adb_wireless_pair,
+    detect_adb_devices, ensure_adb_server, find_adb_executable, poll_live_telemetry, run_adb,
+    scan_device_fast_adb, AdbDevice, AdbSocketClient,
+};
+use crate::models::{
+    extract_owner_from_phone_name, format_row, grade_battery_health, infer_user_label,
+    sanitize_filename,
+};
+use crate::parser::{
+    append_csv_master_log, format_diagnostic_report, normalize_current_ma,
+    parse_dumpstate_archive_or_file, Telemetry,
+};
+use crate::settings::{
+    get_default_scans_dir, load_settings, save_settings, Settings, APP_VERSION,
+};
+use chrono::Local;
+use qrcode::render::svg;
+use qrcode::QrCode;
+use serde_json::{json, Value};
+use std::collections::{HashMap, HashSet};
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+use tauri::{AppHandle, Emitter, Manager, State};
+use tauri_plugin_dialog::DialogExt;
+
+#[derive(Clone)]
+struct CachedScan {
+    phone_name: String,
+    parsed: Telemetry,
+    report: String,
+    full_log: String,
+}
+
+struct InnerState {
+    settings: Settings,
+    last_user_dir: Option<PathBuf>,
+    last_report_text: String,
+    last_parsed: Option<(String, Telemetry)>,
+    detected_devices: HashMap<String, AdbDevice>,
+    device_order: Vec<String>,
+    selected_device: String,
+    last_auto_scanned_serial: Option<String>,
+    detecting: bool,
+    scanning: bool,
+    tracker_started: bool,
+    live_prev_cpu: Option<(u64, u64)>,
+    live_cc_anchor: Option<(Instant, i64)>,
+    live_ua_serials: HashSet<String>,
+    device_cache: HashMap<String, CachedScan>,
+    last_raw_devices: Option<String>,
+    prev_usb_serials: HashSet<String>,
+    user_pinned_wifi: bool,
+    latest_update: Option<updater::UpdateInfo>,
+}
+
+pub struct AppState {
+    inner: Arc<Mutex<InnerState>>,
+    adb_stop: Arc<AtomicBool>,
+    qr_stop: Arc<Mutex<Arc<AtomicBool>>>,
+    cancel_scan: Arc<AtomicBool>,
+    qr_seq: AtomicU64,
+}
+
+impl AppState {
+    pub fn new() -> Self {
+        let settings = load_settings();
+        Self {
+            inner: Arc::new(Mutex::new(InnerState {
+                settings,
+                last_user_dir: None,
+                last_report_text: String::new(),
+                last_parsed: None,
+                detected_devices: HashMap::new(),
+                device_order: Vec::new(),
+                selected_device: String::new(),
+                last_auto_scanned_serial: None,
+                detecting: false,
+                scanning: false,
+                tracker_started: false,
+                live_prev_cpu: None,
+                live_cc_anchor: None,
+                live_ua_serials: HashSet::new(),
+                device_cache: HashMap::new(),
+                last_raw_devices: None,
+                prev_usb_serials: HashSet::new(),
+                user_pinned_wifi: false,
+                latest_update: None,
+            })),
+            adb_stop: Arc::new(AtomicBool::new(false)),
+            qr_stop: Arc::new(Mutex::new(Arc::new(AtomicBool::new(false)))),
+            cancel_scan: Arc::new(AtomicBool::new(false)),
+            qr_seq: AtomicU64::new(1),
+        }
+    }
+
+    fn next_six_digits(&self) -> u32 {
+        let nanos = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map(|d| d.as_nanos() as u64)
+            .unwrap_or(123456);
+        let seq = self.qr_seq.fetch_add(1, Ordering::Relaxed);
+        let mut x = nanos ^ seq.wrapping_mul(0x9E37_79B9_7F4A_7C15);
+        x = (x ^ (x >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+        x = (x ^ (x >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+        x ^= x >> 31;
+        100_000 + (x % 900_000) as u32
+    }
+}
+
+fn emit_ui(app: &AppHandle, fn_name: &str, args: Vec<Value>) {
+    let _ = app.emit("sb-event", json!([fn_name, args]));
+}
+
+fn apply_window_theme(app: &AppHandle, color_mode: &str) {
+    if let Some(win) = app.get_webview_window("main") {
+        let theme = if color_mode == "light" {
+            tauri::Theme::Light
+        } else {
+            tauri::Theme::Dark
+        };
+        let _ = win.set_theme(Some(theme));
+    }
+}
+
+fn find_sop_pdf(app: &AppHandle, projects_dir: &str) -> Option<PathBuf> {
+    let mut cands = Vec::new();
+    if let Ok(res_dir) = app.path().resource_dir() {
+        cands.push(res_dir.join("SB_Reader_Operating_Procedure.pdf"));
+    }
+    if let Ok(exe) = std::env::current_exe() {
+        if let Some(dir) = exe.parent() {
+            cands.push(dir.join("SB_Reader_Operating_Procedure.pdf"));
+        }
+    }
+    if let Some(desk) = dirs::desktop_dir() {
+        cands.push(desk.join("SB_Reader_Operating_Procedure.pdf"));
+    }
+    cands.push(PathBuf::from(projects_dir).join("SB_Reader_Operating_Procedure.pdf"));
+    cands.into_iter().find(|p| p.is_file())
+}
+
+fn settings_payload(s: &Settings, fast: bool) -> Value {
+    let adb_path = if fast {
+        "Checking...".to_string()
+    } else {
+        find_adb_executable()
+            .map(|p| p.to_string_lossy().to_string())
+            .unwrap_or_else(|| "Not found (install Android Platform-Tools)".to_string())
+    };
+    json!({
+        "auto_scan": s.auto_scan,
+        "auto_switch_overview": s.auto_switch_overview,
+        "temp_unit": s.temp_unit,
+        "color_mode": s.color_mode,
+        "accent_theme": s.accent_theme,
+        "projects_dir": s.projects_dir,
+        "update_repo": s.update_repo,
+        "auto_check_updates": s.auto_check_updates,
+        "app_version": APP_VERSION,
+        "adb_path": adb_path,
+    })
+}
+
+fn fmt_temp(temp_c: Option<f64>, unit: &str) -> String {
+    match temp_c {
+        None => "-".to_string(),
+        Some(c) if unit == "F" => format!("{:.1} °F", c * 9.0 / 5.0 + 32.0),
+        Some(c) => format!("{:.1} °C", c),
+    }
+}
+
+fn build_overview_payload(phone_name: &str, t: &Telemetry, temp_unit: &str) -> Value {
+    let model = t.marketing_name.as_deref().unwrap_or(phone_name);
+    let hw = t
+        .model_number
+        .as_deref()
+        .or(t.device_codename.as_deref())
+        .unwrap_or("-");
+    let fw = t.firmware_version.as_deref().unwrap_or("-");
+    let patch = t.security_patch.as_deref().unwrap_or("-");
+    let ram = t.ram_total_gb.as_deref().unwrap_or("-");
+    let first_use = t.battery_first_use.as_deref().unwrap_or("N/A");
+    let b_stat = t.battery_status.as_deref().unwrap_or("-");
+    let pwr_src = t.power_source.as_deref().unwrap_or("Battery");
+
+    let (grade, _) = grade_battery_health(t.battery_asoc);
+    let (h_col, g_cls, r_txt, r_cls, h_big, soh_txt, chip_soh) = match t.battery_asoc {
+        Some(v) if v >= 85 => (
+            "var(--accent-bat)",
+            "ok",
+            "Passed",
+            "ok",
+            format!("{}%", v),
+            format!("{}% ({})", v, grade),
+            format!("{}%", v),
+        ),
+        Some(v) if v >= 80 => (
+            "#eab308",
+            "warn",
+            "Fair",
+            "warn",
+            format!("{}%", v),
+            format!("{}% ({})", v, grade),
+            format!("{}%", v),
+        ),
+        Some(v) => (
+            "#ef4444",
+            "bad",
+            "Replace",
+            "bad",
+            format!("{}%", v),
+            format!("{}% ({})", v, grade),
+            format!("{}%", v),
+        ),
+        None => (
+            "#7f8796",
+            "",
+            "Unverified",
+            "",
+            "N/A".to_string(),
+            "N/A".to_string(),
+            "-".to_string(),
+        ),
+    };
+
+    let (cap_tbl, bar_cap) = match (
+        t.battery_capacity_mah,
+        t.battery_design_mah,
+        t.battery_charge_counter_mah,
+        t.battery_current_level,
+    ) {
+        (Some(full), Some(des), Some(cc), _) => (
+            format!("{} / {} mAh", full, des),
+            format!("{} / {} mAh", cc, des),
+        ),
+        (Some(full), Some(des), None, _) => (
+            format!("{} / {} mAh", full, des),
+            format!("{} / {} mAh", full, des),
+        ),
+        (_, _, Some(cc), Some(lvl)) if lvl >= 5 => {
+            let est_full = (cc as f64 / (lvl as f64 / 100.0)).round() as i64;
+            (
+                format!("{} mAh ({}%)", cc, lvl),
+                format!("{} / {} mAh", cc, est_full),
+            )
+        }
+        (_, _, Some(cc), _) => (format!("{} mAh", cc), format!("{} mAh", cc)),
+        (Some(full), _, _, _) => (format!("{} mAh", full), format!("{} mAh", full)),
+        _ => ("N/A".to_string(), String::new()),
+    };
+
+    let (b_pct, b_cls, bat_title) = if let Some(lvl) = t.battery_current_level {
+        let cls = if lvl >= 25 {
+            "bat-ok"
+        } else if lvl >= 15 {
+            "bat-warn"
+        } else {
+            "bat-bad"
+        };
+        let mut parts = Vec::new();
+        if !bar_cap.is_empty() {
+            parts.push(bar_cap);
+        }
+        if let (Some(vv), Some(ma)) = (t.battery_voltage_v, t.battery_current_ma) {
+            let pw = ((vv * ma as f64 / 1000.0) * 10.0).round() / 10.0;
+            let sign = if pw > 0.0 { "+" } else { "" };
+            parts.push(format!("{}{:.1} W", sign, pw));
+        }
+        let title = if parts.is_empty() {
+            "Battery Level".to_string()
+        } else {
+            format!("Battery Level: {}", parts.join(" | "))
+        };
+        (lvl.clamp(0, 100), cls, title)
+    } else {
+        (
+            t.battery_asoc.unwrap_or(0).clamp(0, 100),
+            "bat-ok",
+            "Battery Level: N/A".to_string(),
+        )
+    };
+
+    let tier = t.storage_summary.as_deref().unwrap_or("N/A");
+    let st_pct = t.storage_used_pct.unwrap_or(0).clamp(0, 100);
+    let (st_title, st_sub) = match (t.storage_used_gb, t.storage_free_gb) {
+        (Some(u), Some(f)) => (
+            format!("Storage: {} | {} GB used / {} GB free ({}%)", tier, u, f, st_pct),
+            format!("{} GB free", f),
+        ),
+        _ => (format!("Storage: {}", tier), String::new()),
+    };
+
+    let volt_txt = match (t.battery_voltage_v, t.battery_current_ma) {
+        (Some(v), Some(ma)) => format!("{:.3} V / {:+} mA", v, ma),
+        (Some(v), None) => format!("{:.3} V", v),
+        _ => "-".to_string(),
+    };
+
+    let t_str = fmt_temp(t.battery_temp_c, temp_unit);
+    let temp_txt = match (t.battery_temp_c, t.battery_tech.as_deref()) {
+        (Some(_), Some(tech)) if !tech.is_empty() => format!("{} / {}", t_str, tech),
+        _ => t_str.clone(),
+    };
+
+    let os_txt = match (t.android_version.as_deref(), t.oneui_version.as_deref()) {
+        (Some(a), Some(o)) => format!("Android {} ({})", a, o),
+        (Some(a), None) => format!("Android {}", a),
+        _ => "-".to_string(),
+    };
+
+    let device_title = if hw != "-" && hw != model {
+        format!("{}  |  {}", model, hw)
+    } else {
+        model.to_string()
+    };
+    let kv_model = if hw != "-" && hw != model {
+        format!("{} ({})", model, hw)
+    } else {
+        model.to_string()
+    };
+    let kv_status = if b_stat != "-" && pwr_src != "Battery" {
+        format!("{} ({})", b_stat, pwr_src)
+    } else {
+        b_stat.to_string()
+    };
+
+    json!({
+        "health_big": h_big,
+        "health_color": h_col,
+        "grade_text": "Battery Health",
+        "grade_cls": g_cls,
+        "device_title": device_title,
+        "chip_soh": chip_soh,
+        "chip_temp": t_str,
+        "chip_volt": t.battery_voltage_v.map(|v| format!("{:.3} V", v)).unwrap_or_else(|| "-".to_string()),
+        "chip_status": b_stat,
+        "bat_bar_title": bat_title,
+        "bat_bar_sub": t.battery_asoc.map(|_| format!("SOH: {}", soh_txt)).unwrap_or_default(),
+        "bat_bar_cls": b_cls,
+        "bat_pct": b_pct,
+        "stat_cycles": t.battery_cycles.map(|c| format!("{}", c)).unwrap_or_else(|| "N/A".to_string()),
+        "stat_charge": t.battery_current_level.map(|l| format!("{}%", l)).unwrap_or_else(|| "N/A".to_string()),
+        "stat_first_use": first_use,
+        "stat_firmware": fw,
+        "st_bar_title": st_title,
+        "st_bar_sub": st_sub,
+        "st_pct": st_pct,
+        "kv_soh": soh_txt,
+        "kv_cycles": t.battery_cycles.map(|c| format!("{}", c)).unwrap_or_else(|| "N/A".to_string()),
+        "kv_cap": cap_tbl,
+        "kv_volt": volt_txt,
+        "kv_temp": temp_txt,
+        "kv_status": kv_status,
+        "kv_model": kv_model,
+        "kv_os": os_txt,
+        "kv_patch": patch,
+        "kv_ram": ram,
+        "kv_screen": t.screen_model.as_deref().unwrap_or(hw),
+        "kv_result": r_txt,
+        "result_cls": r_cls,
+    })
+}
+
+fn save_and_push_scan(
+    app: &AppHandle,
+    inner_arc: &Arc<Mutex<InnerState>>,
+    user_label: &str,
+    phone_name: &str,
+    adb_serial: &str,
+    parsed: Telemetry,
+) {
+    let (projects_dir, temp_unit, names, active_lbl, n_devs) = {
+        let mut st = inner_arc.lock().unwrap();
+        st.scanning = false;
+        st.last_parsed = Some((phone_name.to_string(), parsed.clone()));
+        let active = if !st.selected_device.is_empty() {
+            st.selected_device.clone()
+        } else {
+            parsed
+                .marketing_name
+                .clone()
+                .unwrap_or_else(|| phone_name.to_string())
+        };
+        (
+            PathBuf::from(&st.settings.projects_dir),
+            st.settings.temp_unit.clone(),
+            st.device_order.clone(),
+            active,
+            st.detected_devices.len().max(1),
+        )
+    };
+
+    emit_ui(app, "setBusy", vec![json!(false)]);
+    emit_ui(app, "setProgress", vec![json!(false), json!(0), json!("")]);
+    emit_ui(
+        app,
+        "updateOverview",
+        vec![build_overview_payload(phone_name, &parsed, &temp_unit)],
+    );
+    emit_ui(
+        app,
+        "setDevices",
+        vec![
+            json!(names),
+            json!(active_lbl),
+            json!(format!("{} Connected", active_lbl)),
+            json!("ok"),
+        ],
+    );
+
+    let user_dir = projects_dir.join(format!(
+        "User_{}_{}",
+        sanitize_filename(user_label),
+        sanitize_filename(phone_name)
+    ));
+    let _ = fs::create_dir_all(&user_dir);
+
+    let report = format_diagnostic_report(user_label, phone_name, &parsed);
+    let model_slug = sanitize_filename(
+        parsed
+            .marketing_name
+            .as_deref()
+            .or(parsed.model_number.as_deref())
+            .unwrap_or("Device"),
+    );
+    let report_file = user_dir.join(format!(
+        "SB_Reader_{}_{}.txt",
+        sanitize_filename(user_label),
+        model_slug
+    ));
+    let _ = fs::write(&report_file, &report);
+
+    let full_log = format!("{}\n\n[Saved] {}", report, report_file.to_string_lossy());
+    let disp_name = parsed
+        .marketing_name
+        .clone()
+        .unwrap_or_else(|| phone_name.to_string());
+    let dev_key = parsed
+        .meid_or_serial
+        .as_deref()
+        .or(parsed.model_number.as_deref())
+        .unwrap_or(&disp_name)
+        .trim()
+        .to_lowercase();
+
+    let hist_entry = json!({
+        "key": dev_key,
+        "model": disp_name,
+        "health": parsed.battery_asoc.map(|v| format!("{}%", v)).unwrap_or_else(|| "N/A".to_string()),
+        "time": Local::now().format("%H:%M:%S").to_string(),
+        "text": full_log,
+        "plain": report,
+    });
+
+    {
+        let mut st = inner_arc.lock().unwrap();
+        st.last_user_dir = Some(user_dir);
+        st.last_report_text = report.clone();
+        let entry = CachedScan {
+            phone_name: phone_name.to_string(),
+            parsed: parsed.clone(),
+            report,
+            full_log: full_log.clone(),
+        };
+        if !adb_serial.is_empty() {
+            st.device_cache.insert(adb_serial.to_string(), entry.clone());
+        }
+        if let Some(hw_ser) = parsed.meid_or_serial.as_deref() {
+            if !hw_ser.is_empty() {
+                st.device_cache.insert(hw_ser.to_string(), entry.clone());
+            }
+        }
+        if !st.selected_device.is_empty() {
+            let key = st.selected_device.clone();
+            st.device_cache.insert(key, entry);
+        }
+    }
+
+    emit_ui(app, "setLog", vec![json!(full_log), hist_entry]);
+    emit_ui(
+        app,
+        "setStatus",
+        vec![json!(format!(
+            "Saved | Connected via ADB | Devices: {} | SB-Reader {}",
+            n_devs, APP_VERSION
+        ))],
+    );
+
+    // Background Master TXT + CSV update
+    let label_owned = user_label.to_string();
+    std::thread::spawn(move || {
+        let _ = fs::create_dir_all(&projects_dir);
+        let mut all_reports = Vec::new();
+        if let Ok(entries) = fs::read_dir(&projects_dir) {
+            let mut dirs_sorted: Vec<PathBuf> = entries
+                .flatten()
+                .map(|e| e.path())
+                .filter(|p| {
+                    p.is_dir()
+                        && p.file_name()
+                            .and_then(|n| n.to_str())
+                            .map(|s| s.starts_with("User_"))
+                            .unwrap_or(false)
+                })
+                .collect();
+            dirs_sorted.sort();
+            for d in dirs_sorted {
+                if let Ok(files) = fs::read_dir(d) {
+                    let mut txts: Vec<PathBuf> = files
+                        .flatten()
+                        .map(|e| e.path())
+                        .filter(|p| {
+                            p.file_name()
+                                .and_then(|n| n.to_str())
+                                .map(|s| s.starts_with("SB_Reader_") && s.ends_with(".txt"))
+                                .unwrap_or(false)
+                        })
+                        .collect();
+                    txts.sort();
+                    for tf in txts {
+                        if let Ok(txt) = fs::read_to_string(tf) {
+                            let tr = txt.trim();
+                            if !tr.is_empty() {
+                                all_reports.push(tr.to_string());
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        if !all_reports.is_empty() {
+            let _ = fs::write(
+                projects_dir.join("SB_Reader_Master_Log.txt"),
+                format!("{}\n", all_reports.join("\n\n")),
+            );
+        }
+        let _ = append_csv_master_log(
+            &projects_dir.join("SB_Reader_Master_Log.csv"),
+            &label_owned,
+            &parsed,
+        );
+    });
+}
+
+fn spawn_scan(
+    app: AppHandle,
+    inner_arc: Arc<Mutex<InnerState>>,
+    cancel_flag: Arc<AtomicBool>,
+    user_label_input: String,
+    phone_choice: String,
+) {
+    let (_phone_name, target_dev) = {
+        let mut st = inner_arc.lock().unwrap();
+        if st.scanning {
+            return;
+        }
+        st.scanning = true;
+        let pname = if !phone_choice.trim().is_empty() {
+            phone_choice.trim().to_string()
+        } else {
+            st.selected_device.clone()
+        };
+        let tdev = st.detected_devices.get(&pname).cloned();
+        (pname, tdev)
+    };
+
+    cancel_flag.store(false, Ordering::Relaxed);
+    emit_ui(&app, "setBusy", vec![json!(true)]);
+    emit_ui(&app, "setStatus", vec![json!("Scanning...")]);
+
+    std::thread::spawn(move || {
+        let sock = AdbSocketClient::new();
+        let serial = target_dev
+            .as_ref()
+            .map(|d| d.serial.as_str())
+            .unwrap_or("");
+        match scan_device_fast_adb(&sock, serial, target_dev.as_ref()) {
+            Ok((actual_phone, dev_serial, parsed)) => {
+                let final_user = infer_user_label(&actual_phone, &user_label_input);
+                save_and_push_scan(&app, &inner_arc, &final_user, &actual_phone, &dev_serial, parsed);
+            }
+            Err(msg) => {
+                if let Ok(mut st) = inner_arc.lock() {
+                    st.scanning = false;
+                }
+                emit_ui(&app, "setBusy", vec![json!(false)]);
+                emit_ui(&app, "setProgress", vec![json!(false), json!(0), json!("")]);
+                emit_ui(&app, "setStatus", vec![json!(format!("Error: {}", msg))]);
+                let log = format!(
+                    "SCAN FAILED\n{}\n{}",
+                    format_row("Error", &msg),
+                    format_row("Tip", "Unlock phone and allow USB / Wireless Debugging")
+                );
+                emit_ui(&app, "setLog", vec![json!(log), Value::Null]);
+            }
+        }
+    });
+}
+
+fn do_refresh_devices(
+    app: AppHandle,
+    inner_arc: Arc<Mutex<InnerState>>,
+    cancel_flag: Arc<AtomicBool>,
+    silent: bool,
+    raw_override: Option<String>,
+) {
+    {
+        let mut st = inner_arc.lock().unwrap();
+        if st.detecting || st.scanning {
+            return;
+        }
+        st.detecting = true;
+    }
+    if !silent {
+        emit_ui(&app, "setStatus", vec![json!("Checking ADB...")]);
+    }
+
+    std::thread::spawn(move || {
+        let sock = AdbSocketClient::new();
+        let devs = detect_adb_devices(&sock, raw_override.as_deref());
+
+        let (names, selected, cur_dev, should_autoscan, auto_switch) = {
+            let mut st = inner_arc.lock().unwrap();
+            st.detecting = false;
+            let prev_serial = st
+                .detected_devices
+                .get(&st.selected_device)
+                .map(|d| d.serial.clone());
+            st.detected_devices.clear();
+            st.device_order.clear();
+            for d in &devs {
+                st.device_order.push(d.name.clone());
+                st.detected_devices.insert(d.name.clone(), d.clone());
+            }
+            let cur_usb_serials: HashSet<String> = devs
+                .iter()
+                .filter(|d| d.authorized && d.connection == "USB")
+                .map(|d| d.serial.clone())
+                .collect();
+            let newly_plugged_usb = devs
+                .iter()
+                .find(|d| {
+                    d.authorized
+                        && d.connection == "USB"
+                        && !st.prev_usb_serials.contains(&d.serial)
+                })
+                .map(|d| d.name.clone());
+            let first_usb = devs
+                .iter()
+                .find(|d| d.authorized && d.connection == "USB")
+                .map(|d| d.name.clone());
+            st.prev_usb_serials = cur_usb_serials;
+
+            if st.device_order.is_empty() {
+                st.last_auto_scanned_serial = None;
+                st.selected_device.clear();
+                st.user_pinned_wifi = false;
+                (Vec::new(), String::new(), None, false, false)
+            } else {
+                if let Some(usb_name) = newly_plugged_usb {
+                    st.selected_device = usb_name;
+                    st.user_pinned_wifi = false;
+                } else if !st.detected_devices.contains_key(&st.selected_device) {
+                    st.selected_device = st.device_order[0].clone();
+                    st.user_pinned_wifi = false;
+                } else if !st.user_pinned_wifi {
+                    let cur_is_wifi = st
+                        .detected_devices
+                        .get(&st.selected_device)
+                        .map(|d| d.connection != "USB")
+                        .unwrap_or(false);
+                    if cur_is_wifi {
+                        if let Some(usb_name) = first_usb {
+                            st.selected_device = usb_name;
+                        }
+                    }
+                }
+                let sel = st.selected_device.clone();
+                let cur = st.detected_devices.get(&sel).cloned();
+                if prev_serial.as_deref() != cur.as_ref().map(|d| d.serial.as_str()) {
+                    st.live_prev_cpu = None;
+                    st.live_cc_anchor = None;
+                }
+                let active_serials: HashSet<String> =
+                    devs.iter().map(|d| d.serial.clone()).collect();
+                if let Some(ref last) = st.last_auto_scanned_serial {
+                    if !active_serials.contains(last) {
+                        st.last_auto_scanned_serial = None;
+                    }
+                }
+                let mut do_auto = false;
+                if let Some(ref c) = cur {
+                    if st.settings.auto_scan
+                        && !st.scanning
+                        && c.authorized
+                        && st.last_auto_scanned_serial.as_deref() != Some(c.serial.as_str())
+                    {
+                        st.last_auto_scanned_serial = Some(c.serial.clone());
+                        do_auto = true;
+                    }
+                }
+                (
+                    st.device_order.clone(),
+                    sel,
+                    cur,
+                    do_auto,
+                    st.settings.auto_switch_overview,
+                )
+            }
+        };
+
+        if !names.is_empty() {
+            emit_ui(
+                &app,
+                "setDevices",
+                vec![
+                    json!(names),
+                    json!(selected),
+                    json!(format!("{} Connected", selected)),
+                    json!("ok"),
+                ],
+            );
+            if let Some(owner) = extract_owner_from_phone_name(&selected) {
+                emit_ui(&app, "setLabelIfEmpty", vec![json!(owner)]);
+            }
+            if !silent {
+                emit_ui(
+                    &app,
+                    "setStatus",
+                    vec![json!(format!(
+                        "Ready | Connected via ADB | Devices: {} | SB-Reader {}",
+                        names.len(),
+                        APP_VERSION
+                    ))],
+                );
+            }
+            if should_autoscan {
+                if auto_switch {
+                    emit_ui(&app, "switchTab", vec![json!("overview")]);
+                }
+                if let Some(c) = cur_dev {
+                    emit_ui(
+                        &app,
+                        "setStatus",
+                        vec![json!(format!("Auto-scanning {}...", c.name))],
+                    );
+                }
+                spawn_scan(app, inner_arc, cancel_flag, String::new(), selected);
+            }
+        } else {
+            emit_ui(
+                &app,
+                "setDevices",
+                vec![json!(Vec::<String>::new()), json!(""), json!("No phone"), json!("")],
+            );
+            if !silent {
+                emit_ui(
+                    &app,
+                    "setStatus",
+                    vec![json!(format!("No ADB phone detected | SB-Reader {}", APP_VERSION))],
+                );
+            }
+        }
+    });
+}
+
+#[tauri::command]
+fn on_ready(app: AppHandle, state: State<'_, AppState>) -> Value {
+    let st = state.inner.lock().unwrap();
+    let welcome = format!(
+        "SB-READER {} READY\n{}\n{}",
+        APP_VERSION,
+        format_row("USB ADB", "Plug in phone with USB Debugging on (auto-scans)"),
+        format_row("Wireless ADB", "Open Wireless ADB tab -> scan QR code")
+    );
+    let has_pdf = find_sop_pdf(&app, &st.settings.projects_dir).is_some();
+    json!({
+        "welcome": welcome,
+        "status": format!("Ready | SB-Reader {}", APP_VERSION),
+        "has_pdf": has_pdf,
+        "settings": settings_payload(&st.settings, true),
+    })
+}
+
+#[tauri::command]
+fn begin_adb_startup(app: AppHandle, state: State<'_, AppState>) {
+    {
+        let mut st = state.inner.lock().unwrap();
+        if st.tracker_started {
+            emit_ui(&app, "bootStatus", vec![json!("Ready"), json!(true)]);
+            return;
+        }
+        st.tracker_started = true;
+    }
+
+    let inner_arc = Arc::clone(&state.inner);
+    let stop_flag = Arc::clone(&state.adb_stop);
+    let cancel_flag = Arc::clone(&state.cancel_scan);
+
+    std::thread::spawn(move || {
+        let s_copy = inner_arc.lock().unwrap().settings.clone();
+        emit_ui(&app, "applySettings", vec![settings_payload(&s_copy, false)]);
+        let sock = AdbSocketClient::new();
+        ensure_adb_server(&sock);
+        emit_ui(&app, "bootStatus", vec![json!("Ready"), json!(true)]);
+
+        // Background GitHub update check (runs once at startup if enabled)
+        if s_copy.auto_check_updates && !s_copy.update_repo.trim().is_empty() {
+            let app_upd = app.clone();
+            let inner_upd = Arc::clone(&inner_arc);
+            let repo_upd = s_copy.update_repo.clone();
+            std::thread::spawn(move || {
+                std::thread::sleep(Duration::from_secs(3));
+                if let Ok(info) = updater::check_github_release(&repo_upd, env!("CARGO_PKG_VERSION")) {
+                    if info.available {
+                        if let Ok(mut st) = inner_upd.lock() {
+                            st.latest_update = Some(info.clone());
+                        }
+                        emit_ui(&app_upd, "onUpdateCheck", vec![json!({ "ok": true, "info": info })]);
+                    }
+                }
+            });
+        }
+
+        do_refresh_devices(
+            app.clone(),
+            Arc::clone(&inner_arc),
+            Arc::clone(&cancel_flag),
+            false,
+            None,
+        );
+
+        // Push tracker thread (0% CPU idle, instant plug-in events)
+        let app_push = app.clone();
+        let inner_push = Arc::clone(&inner_arc);
+        let stop_push = Arc::clone(&stop_flag);
+        let cancel_push = Arc::clone(&cancel_flag);
+        std::thread::spawn(move || {
+            let sock_p = AdbSocketClient::new();
+            sock_p.track_devices(stop_push, |raw_payload| {
+                if let Ok(mut st) = inner_push.lock() {
+                    st.last_raw_devices = Some(raw_payload.clone());
+                }
+                do_refresh_devices(
+                    app_push.clone(),
+                    Arc::clone(&inner_push),
+                    Arc::clone(&cancel_push),
+                    true,
+                    Some(raw_payload),
+                );
+            });
+        });
+
+        // Fallback diff poller (every 4s, skips completely if raw host:devices-l unchanged)
+        let app_poll = app.clone();
+        let inner_poll = Arc::clone(&inner_arc);
+        let stop_poll = Arc::clone(&stop_flag);
+        let cancel_poll = Arc::clone(&cancel_flag);
+        std::thread::spawn(move || {
+            let sock_f = AdbSocketClient::new();
+            while !stop_poll.load(Ordering::Relaxed) {
+                for _ in 0..20 {
+                    if stop_poll.load(Ordering::Relaxed) {
+                        return;
+                    }
+                    std::thread::sleep(Duration::from_millis(200));
+                }
+                let busy = {
+                    let st = inner_poll.lock().unwrap();
+                    st.scanning || st.detecting
+                };
+                if busy {
+                    continue;
+                }
+                if let Ok(raw_now) = sock_f.host_query("host:devices-l", 1500) {
+                    let changed = {
+                        let mut st = inner_poll.lock().unwrap();
+                        if st.last_raw_devices.as_deref() == Some(raw_now.as_str()) {
+                            false
+                        } else {
+                            st.last_raw_devices = Some(raw_now.clone());
+                            true
+                        }
+                    };
+                    if changed {
+                        do_refresh_devices(
+                            app_poll.clone(),
+                            Arc::clone(&inner_poll),
+                            Arc::clone(&cancel_poll),
+                            true,
+                            Some(raw_now),
+                        );
+                    }
+                }
+            }
+        });
+    });
+}
+
+#[tauri::command]
+fn refresh_devices(app: AppHandle, state: State<'_, AppState>, silent: Option<bool>) {
+    do_refresh_devices(
+        app,
+        Arc::clone(&state.inner),
+        Arc::clone(&state.cancel_scan),
+        silent.unwrap_or(false),
+        None,
+    );
+}
+
+#[tauri::command]
+fn select_device(app: AppHandle, state: State<'_, AppState>, name: String) {
+    let (names, cur, prev_changed, cached, temp_unit) = {
+        let mut st = state.inner.lock().unwrap();
+        let Some(c) = st.detected_devices.get(&name).cloned() else {
+            return;
+        };
+        let changed = !st.selected_device.is_empty() && st.selected_device != name;
+        let has_usb = st
+            .detected_devices
+            .values()
+            .any(|d| d.authorized && d.connection == "USB");
+        st.user_pinned_wifi = c.connection != "USB" && has_usb;
+        st.selected_device = name.clone();
+        if changed {
+            st.live_prev_cpu = None;
+            st.live_cc_anchor = None;
+        }
+        let cache_hit = st
+            .device_cache
+            .get(&c.serial)
+            .or_else(|| {
+                if !c.hw_serial.is_empty() {
+                    st.device_cache.get(&c.hw_serial)
+                } else {
+                    None
+                }
+            })
+            .or_else(|| st.device_cache.get(&name))
+            .cloned();
+        (
+            st.device_order.clone(),
+            c,
+            changed,
+            cache_hit,
+            st.settings.temp_unit.clone(),
+        )
+    };
+
+    if prev_changed {
+        emit_ui(&app, "clearLive", vec![]);
+    }
+    emit_ui(
+        &app,
+        "setDevices",
+        vec![
+            json!(names),
+            json!(name),
+            json!(format!("{} Connected", name)),
+            json!("ok"),
+        ],
+    );
+    if let Some(owner) = extract_owner_from_phone_name(&name) {
+        emit_ui(&app, "setLabelIfEmpty", vec![json!(owner)]);
+    }
+
+    if let Some(hit) = cached {
+        {
+            let mut st = state.inner.lock().unwrap();
+            st.last_parsed = Some((hit.phone_name.clone(), hit.parsed.clone()));
+            st.last_report_text = hit.report;
+        }
+        emit_ui(
+            &app,
+            "updateOverview",
+            vec![build_overview_payload(&hit.phone_name, &hit.parsed, &temp_unit)],
+        );
+        emit_ui(&app, "setLog", vec![json!(hit.full_log), Value::Null]);
+        emit_ui(&app, "setStatus", vec![json!(format!("Switched to {}", name))]);
+    } else if cur.authorized {
+        {
+            let mut st = state.inner.lock().unwrap();
+            if st.scanning {
+                return;
+            }
+            st.last_auto_scanned_serial = Some(cur.serial.clone());
+        }
+        spawn_scan(
+            app,
+            Arc::clone(&state.inner),
+            Arc::clone(&state.cancel_scan),
+            String::new(),
+            name,
+        );
+    }
+}
+
+#[tauri::command]
+fn start_scan(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    strategy: Option<String>,
+    user_label_input: Option<String>,
+    phone_choice: Option<String>,
+) {
+    let _ = strategy;
+    spawn_scan(
+        app,
+        Arc::clone(&state.inner),
+        Arc::clone(&state.cancel_scan),
+        user_label_input.unwrap_or_default(),
+        phone_choice.unwrap_or_default(),
+    );
+}
+
+#[tauri::command]
+fn cancel_scan(app: AppHandle, state: State<'_, AppState>) {
+    state.cancel_scan.store(true, Ordering::Relaxed);
+    emit_ui(&app, "setStatus", vec![json!("Cancelling...")]);
+}
+
+#[tauri::command]
+async fn poll_live_once(state: State<'_, AppState>) -> Result<Value, String> {
+    let (serial, prev_cpu, is_ua_known, max_mah_hint) = {
+        let st = state.inner.lock().unwrap();
+        if st.scanning {
+            return Ok(json!({ "ok": false, "busy": true }));
+        }
+        let Some(dev) = st.detected_devices.get(&st.selected_device) else {
+            return Ok(json!({ "ok": false, "no_device": true }));
+        };
+        if dev.serial.is_empty() {
+            return Ok(json!({ "ok": false, "no_device": true }));
+        }
+        let mm = st.last_parsed.as_ref().and_then(|(_, p)| {
+            p.battery_design_mah.or(p.battery_capacity_mah)
+        });
+        (
+            dev.serial.clone(),
+            st.live_prev_cpu,
+            st.live_ua_serials.contains(&dev.serial),
+            mm,
+        )
+    };
+
+    let ser_clone = serial.clone();
+    let (opt_sample, new_cpu) = tauri::async_runtime::spawn_blocking(move || {
+        let sock = AdbSocketClient::new();
+        poll_live_telemetry(&sock, &ser_clone, prev_cpu)
+    })
+    .await
+    .map_err(|e| e.to_string())?;
+
+    let Some(mut sample) = opt_sample else {
+        return Ok(json!({ "ok": false }));
+    };
+
+    let mut st = state.inner.lock().unwrap();
+    st.live_prev_cpu = new_cpu;
+
+    if let Some(rc) = sample.raw_current {
+        if sample.raw_is_ua || rc.abs() > 8500 {
+            st.live_ua_serials.insert(serial.clone());
+        } else if is_ua_known && sample.current_ma.is_some() {
+            let ma = normalize_current_ma(rc, &sample.status, true);
+            sample.current_ma = Some(ma);
+            if let Some(vv) = sample.voltage_v {
+                sample.power_w = Some(((vv * ma as f64 / 1000.0) * 100.0).round() / 100.0);
+            }
+        }
+    }
+
+    if let Some(cc) = sample.charge_counter_mah {
+        let now = Instant::now();
+        if sample.current_ma.is_none() {
+            if let Some((t_prev, cc_prev)) = st.live_cc_anchor {
+                let dt = now.duration_since(t_prev).as_secs_f64();
+                let d_cc = cc - cc_prev;
+                if dt >= 4.0 && d_cc.abs() >= 1 {
+                    let est_ma = normalize_current_ma(
+                        ((d_cc as f64 / dt) * 3600.0).round() as i64,
+                        &sample.status,
+                        false,
+                    );
+                    sample.current_ma = Some(est_ma);
+                    if let Some(vv) = sample.voltage_v {
+                        sample.power_w = Some(((vv * est_ma as f64 / 1000.0) * 100.0).round() / 100.0);
+                    }
+                    if dt >= 20.0 {
+                        st.live_cc_anchor = Some((now, cc));
+                    }
+                }
+            } else {
+                st.live_cc_anchor = Some((now, cc));
+            }
+        } else {
+            st.live_cc_anchor = Some((now, cc));
+        }
+    }
+
+    let max_mah = max_mah_hint.or_else(|| {
+        match (sample.charge_counter_mah, sample.level) {
+            (Some(cc), Some(lvl)) if lvl >= 5 => Some((cc as f64 / (lvl as f64 / 100.0)).round() as i64),
+            _ => None,
+        }
+    });
+    sample.max_mah = max_mah;
+
+    Ok(json!({ "ok": true, "sample": sample }))
+}
+
+#[tauri::command]
+fn update_setting(app: AppHandle, state: State<'_, AppState>, key: String, value: Value) {
+    let (settings_snap, redraw_overview) = {
+        let mut st = state.inner.lock().unwrap();
+        match key.as_str() {
+            "auto_scan" => {
+                if let Some(b) = value.as_bool() {
+                    st.settings.auto_scan = b;
+                }
+            }
+            "auto_switch_overview" => {
+                if let Some(b) = value.as_bool() {
+                    st.settings.auto_switch_overview = b;
+                }
+            }
+            "temp_unit" => {
+                if let Some(s) = value.as_str() {
+                    st.settings.temp_unit = if s == "F" { "F".to_string() } else { "C".to_string() };
+                }
+            }
+            "color_mode" => {
+                if let Some(s) = value.as_str() {
+                    st.settings.color_mode = if s == "light" { "light".to_string() } else { "dark".to_string() };
+                }
+            }
+            "accent_theme" => {
+                if let Some(s) = value.as_str() {
+                    st.settings.accent_theme = s.to_string();
+                }
+            }
+            "update_repo" => {
+                if let Some(s) = value.as_str() {
+                    st.settings.update_repo = s.trim().to_string();
+                }
+            }
+            "auto_check_updates" => {
+                if let Some(b) = value.as_bool() {
+                    st.settings.auto_check_updates = b;
+                }
+            }
+            "projects_dir" => {
+                if let Some(s) = value.as_str() {
+                    if !s.trim().is_empty() {
+                        st.settings.projects_dir = s.trim().to_string();
+                    }
+                }
+            }
+            _ => return,
+        }
+        let _ = save_settings(&st.settings);
+        let ov = if key == "temp_unit" {
+            st.last_parsed.as_ref().map(|(pn, p)| {
+                build_overview_payload(pn, p, &st.settings.temp_unit)
+            })
+        } else {
+            None
+        };
+        (st.settings.clone(), ov)
+    };
+
+    if key == "color_mode" {
+        apply_window_theme(&app, &settings_snap.color_mode);
+    }
+    emit_ui(&app, "applySettings", vec![settings_payload(&settings_snap, false)]);
+    if let Some(ov_payload) = redraw_overview {
+        emit_ui(&app, "updateOverview", vec![ov_payload]);
+    }
+}
+
+#[tauri::command]
+fn pick_projects_dir(app: AppHandle, state: State<'_, AppState>) {
+    let inner_arc = Arc::clone(&state.inner);
+    let app_cb = app.clone();
+    app.dialog().file().pick_folder(move |folder| {
+        if let Some(fp) = folder {
+            if let Ok(path) = fp.into_path() {
+                let s_copy = {
+                    let mut st = inner_arc.lock().unwrap();
+                    st.settings.projects_dir = path.to_string_lossy().to_string();
+                    let _ = save_settings(&st.settings);
+                    st.settings.clone()
+                };
+                emit_ui(&app_cb, "applySettings", vec![settings_payload(&s_copy, false)]);
+            }
+        }
+    });
+}
+
+#[tauri::command]
+fn reset_projects_dir(app: AppHandle, state: State<'_, AppState>) {
+    let s_copy = {
+        let mut st = state.inner.lock().unwrap();
+        st.settings.projects_dir = get_default_scans_dir().to_string_lossy().to_string();
+        let _ = save_settings(&st.settings);
+        st.settings.clone()
+    };
+    emit_ui(&app, "applySettings", vec![settings_payload(&s_copy, false)]);
+}
+
+#[tauri::command]
+fn restart_adb_server(app: AppHandle, state: State<'_, AppState>) {
+    emit_ui(&app, "setStatus", vec![json!("Restarting ADB server...")]);
+    let inner_arc = Arc::clone(&state.inner);
+    let cancel_flag = Arc::clone(&state.cancel_scan);
+    std::thread::spawn(move || {
+        let _ = run_adb(&["kill-server"], "");
+        std::thread::sleep(Duration::from_millis(300));
+        let _ = run_adb(&["start-server"], "");
+        emit_ui(
+            &app,
+            "setStatus",
+            vec![json!(format!("ADB server restarted | SB-Reader {}", APP_VERSION))],
+        );
+        do_refresh_devices(app, inner_arc, cancel_flag, false, None);
+    });
+}
+
+#[tauri::command]
+fn copy_report(state: State<'_, AppState>) -> Value {
+    let text = state.inner.lock().unwrap().last_report_text.clone();
+    if text.is_empty() {
+        return json!({ "ok": false });
+    }
+    let ok = arboard::Clipboard::new()
+        .and_then(|mut cb| cb.set_text(text))
+        .is_ok();
+    json!({ "ok": ok })
+}
+
+#[tauri::command]
+fn select_history_report(state: State<'_, AppState>, plain_text: String) {
+    if !plain_text.is_empty() {
+        state.inner.lock().unwrap().last_report_text = plain_text;
+    }
+}
+
+#[tauri::command]
+fn open_projects(state: State<'_, AppState>) {
+    let target = {
+        let st = state.inner.lock().unwrap();
+        let root = PathBuf::from(&st.settings.projects_dir);
+        let _ = fs::create_dir_all(&root);
+        match st.last_user_dir.as_ref() {
+            Some(d) if d.exists() => d.clone(),
+            _ => root,
+        }
+    };
+    let _ = open::that(target);
+}
+
+#[tauri::command]
+fn open_csv(app: AppHandle, state: State<'_, AppState>) {
+    let csv_path = {
+        let st = state.inner.lock().unwrap();
+        PathBuf::from(&st.settings.projects_dir).join("SB_Reader_Master_Log.csv")
+    };
+    if csv_path.exists() {
+        let _ = open::that(csv_path);
+    } else {
+        emit_ui(&app, "setStatus", vec![json!("No CSV scans saved yet.")]);
+    }
+}
+
+#[tauri::command]
+fn open_pdf(app: AppHandle, state: State<'_, AppState>) {
+    let proj = state.inner.lock().unwrap().settings.projects_dir.clone();
+    if let Some(pdf) = find_sop_pdf(&app, &proj) {
+        let _ = open::that(pdf);
+    }
+}
+
+#[tauri::command]
+fn browse_local(app: AppHandle, state: State<'_, AppState>) {
+    let inner_arc = Arc::clone(&state.inner);
+    let app_cb = app.clone();
+    app.dialog()
+        .file()
+        .add_filter("Diagnostic Archives", &["zip", "txt", "log"])
+        .pick_file(move |picked| {
+            let Some(fp) = picked else {
+                return;
+            };
+            let Ok(target) = fp.into_path() else {
+                return;
+            };
+            let phone = {
+                let mut st = inner_arc.lock().unwrap();
+                if st.scanning {
+                    return;
+                }
+                st.scanning = true;
+                if st.selected_device.is_empty() {
+                    "Local_Phone".to_string()
+                } else {
+                    st.selected_device.clone()
+                }
+            };
+            let user = infer_user_label(&phone, "");
+            emit_ui(&app_cb, "setBusy", vec![json!(true)]);
+            emit_ui(
+                &app_cb,
+                "setStatus",
+                vec![json!(format!(
+                    "Reading {}...",
+                    target
+                        .file_name()
+                        .and_then(|n| n.to_str())
+                        .unwrap_or("archive")
+                ))],
+            );
+            std::thread::spawn(move || {
+                match parse_dumpstate_archive_or_file(Path::new(&target), Some(&phone)) {
+                    Ok(parsed) => {
+                        save_and_push_scan(&app_cb, &inner_arc, &user, &phone, "", parsed);
+                    }
+                    Err(err) => {
+                        if let Ok(mut st) = inner_arc.lock() {
+                            st.scanning = false;
+                        }
+                        emit_ui(&app_cb, "setBusy", vec![json!(false)]);
+                        emit_ui(&app_cb, "setStatus", vec![json!(format!("Error: {}", err))]);
+                    }
+                }
+            });
+        });
+}
+
+#[tauri::command]
+fn restart_qr(app: AppHandle, state: State<'_, AppState>) -> Value {
+    let svc = format!("studio-sb{}", state.next_six_digits());
+    let pwd = format!("{}", state.next_six_digits());
+    let qr_text = format!("WIFI:T:ADB;S:{};P:{};;", svc, pwd);
+    let svg_markup = QrCode::new(qr_text.as_bytes())
+        .map(|code| {
+            code.render::<svg::Color>()
+                .min_dimensions(200, 200)
+                .dark_color(svg::Color("#000000"))
+                .light_color(svg::Color("#ffffff"))
+                .build()
+        })
+        .unwrap_or_default();
+
+    emit_ui(&app, "setQr", vec![json!(svg_markup)]);
+    emit_ui(
+        &app,
+        "setWifiStatus",
+        vec![json!("Waiting for QR scan..."), json!(""), json!("")],
+    );
+
+    let new_stop = Arc::new(AtomicBool::new(false));
+    {
+        let mut guard = state.qr_stop.lock().unwrap();
+        guard.store(true, Ordering::Relaxed);
+        *guard = Arc::clone(&new_stop);
+    }
+
+    let inner_arc = Arc::clone(&state.inner);
+    let cancel_flag = Arc::clone(&state.cancel_scan);
+    let app_w = app.clone();
+    std::thread::spawn(move || {
+        let sock = AdbSocketClient::new();
+        ensure_adb_server(&sock);
+        while !new_stop.load(Ordering::Relaxed) {
+            let services = adb_list_mdns_services();
+            if let Some(hit) = services
+                .iter()
+                .find(|s| s.svc_type.contains("_adb-tls-pairing") && s.name.contains(&svc))
+            {
+                emit_ui(
+                    &app_w,
+                    "setWifiStatus",
+                    vec![json!(format!("Pairing {}...", hit.address)), json!(""), json!("")],
+                );
+                let pres = adb_wireless_pair(&hit.address, &pwd);
+                if pres.success {
+                    emit_ui(
+                        &app_w,
+                        "setWifiStatus",
+                        vec![json!("Paired - connecting..."), json!("ok"), json!("")],
+                    );
+                    let mut connected = false;
+                    for _ in 0..8 {
+                        if new_stop.load(Ordering::Relaxed) {
+                            return;
+                        }
+                        std::thread::sleep(Duration::from_secs(1));
+                        let svcs = adb_list_mdns_services();
+                        if let Some(c_hit) = svcs
+                            .iter()
+                            .find(|s| s.svc_type.contains("_adb-tls-connect") && s.host == hit.host)
+                        {
+                            let cres = adb_wireless_connect(&c_hit.address);
+                            if cres.success {
+                                connected = true;
+                                emit_ui(
+                                    &app_w,
+                                    "setWifiStatus",
+                                    vec![
+                                        json!(format!("Connected ({})", cres.message)),
+                                        json!("ok"),
+                                        json!(""),
+                                    ],
+                                );
+                                do_refresh_devices(
+                                    app_w.clone(),
+                                    Arc::clone(&inner_arc),
+                                    Arc::clone(&cancel_flag),
+                                    false,
+                                    None,
+                                );
+                                break;
+                            }
+                        }
+                    }
+                    if !connected {
+                        emit_ui(
+                            &app_w,
+                            "setWifiStatus",
+                            vec![
+                                json!(format!("Paired ({}) - enter Connect port.", hit.host)),
+                                json!("ok"),
+                                json!(format!("{}:", hit.host)),
+                            ],
+                        );
+                        do_refresh_devices(app_w, inner_arc, cancel_flag, false, None);
+                    }
+                    return;
+                } else {
+                    emit_ui(
+                        &app_w,
+                        "setWifiStatus",
+                        vec![json!(format!("Pair failed: {}", pres.message)), json!("err"), json!("")],
+                    );
+                }
+            }
+            for _ in 0..6 {
+                if new_stop.load(Ordering::Relaxed) {
+                    return;
+                }
+                std::thread::sleep(Duration::from_millis(200));
+            }
+        }
+    });
+
+    json!({ "svg": svg_markup, "status": "Waiting for QR scan..." })
+}
+
+#[tauri::command]
+fn stop_qr(state: State<'_, AppState>) {
+    if let Ok(guard) = state.qr_stop.lock() {
+        guard.store(true, Ordering::Relaxed);
+    }
+}
+
+#[tauri::command]
+fn wireless_pair(app: AppHandle, addr: String, code: String) {
+    emit_ui(&app, "setWifiStatus", vec![json!("Pairing..."), json!(""), json!("")]);
+    std::thread::spawn(move || {
+        let res = adb_wireless_pair(&addr, &code);
+        let prefill = if res.success && !res.host_ip.is_empty() {
+            format!("{}:", res.host_ip)
+        } else {
+            String::new()
+        };
+        emit_ui(
+            &app,
+            "setWifiStatus",
+            vec![
+                json!(res.message),
+                json!(if res.success { "ok" } else { "err" }),
+                json!(prefill),
+            ],
+        );
+    });
+}
+
+#[tauri::command]
+fn wireless_connect(app: AppHandle, state: State<'_, AppState>, addr: String) {
+    emit_ui(&app, "setWifiStatus", vec![json!("Connecting..."), json!(""), json!("")]);
+    let inner_arc = Arc::clone(&state.inner);
+    let cancel_flag = Arc::clone(&state.cancel_scan);
+    std::thread::spawn(move || {
+        let res = adb_wireless_connect(&addr);
+        emit_ui(
+            &app,
+            "setWifiStatus",
+            vec![
+                json!(res.message),
+                json!(if res.success { "ok" } else { "err" }),
+                json!(""),
+            ],
+        );
+        if res.success {
+            do_refresh_devices(app, inner_arc, cancel_flag, false, None);
+        }
+    });
+}
+
+#[tauri::command]
+fn wireless_disconnect(app: AppHandle, state: State<'_, AppState>) {
+    let inner_arc = Arc::clone(&state.inner);
+    let cancel_flag = Arc::clone(&state.cancel_scan);
+    std::thread::spawn(move || {
+        let res = adb_wireless_disconnect_all();
+        emit_ui(
+            &app,
+            "setWifiStatus",
+            vec![
+                json!(res.message),
+                json!(if res.success { "ok" } else { "err" }),
+                json!(""),
+            ],
+        );
+        do_refresh_devices(app, inner_arc, cancel_flag, false, None);
+    });
+}
+
+#[tauri::command]
+fn check_for_updates(app: AppHandle, state: State<'_, AppState>, repo_override: Option<String>) {
+    let repo = {
+        let mut st = state.inner.lock().unwrap();
+        if let Some(r) = repo_override {
+            let trimmed = r.trim().to_string();
+            if trimmed != st.settings.update_repo {
+                st.settings.update_repo = trimmed;
+                let _ = save_settings(&st.settings);
+            }
+        }
+        st.settings.update_repo.clone()
+    };
+    let inner_arc = Arc::clone(&state.inner);
+    std::thread::spawn(move || {
+        match updater::check_github_release(&repo, env!("CARGO_PKG_VERSION")) {
+            Ok(info) => {
+                if let Ok(mut st) = inner_arc.lock() {
+                    st.latest_update = if info.available { Some(info.clone()) } else { None };
+                }
+                emit_ui(&app, "onUpdateCheck", vec![json!({ "ok": true, "info": info })]);
+            }
+            Err(err) => {
+                emit_ui(&app, "onUpdateCheck", vec![json!({ "ok": false, "error": err })]);
+            }
+        }
+    });
+}
+
+#[tauri::command]
+fn install_update(app: AppHandle, state: State<'_, AppState>) {
+    let info_opt = state.inner.lock().unwrap().latest_update.clone();
+    let Some(info) = info_opt else {
+        emit_ui(&app, "onUpdateInstall", vec![json!({ "ok": false, "error": "Check for updates first." })]);
+        return;
+    };
+    if info.download_url.is_empty() {
+        if !info.release_url.is_empty() {
+            let _ = open::that(&info.release_url);
+            emit_ui(&app, "onUpdateInstall", vec![json!({ "ok": true, "opened_browser": true })]);
+        } else {
+            emit_ui(&app, "onUpdateInstall", vec![json!({ "ok": false, "error": "No installer asset found in this release." })]);
+        }
+        return;
+    }
+    let adb_stop = Arc::clone(&state.adb_stop);
+    let qr_stop = Arc::clone(&state.qr_stop);
+    std::thread::spawn(move || {
+        match updater::download_and_launch_installer(&info.download_url, &info.asset_name) {
+            Ok(_) => {
+                emit_ui(&app, "onUpdateInstall", vec![json!({ "ok": true, "launching": true })]);
+                std::thread::sleep(Duration::from_millis(600));
+                adb_stop.store(true, Ordering::Relaxed);
+                if let Ok(guard) = qr_stop.lock() {
+                    guard.store(true, Ordering::Relaxed);
+                };
+                if cfg!(target_os = "windows") {
+                    app.exit(0);
+                }
+            }
+            Err(err) => {
+                emit_ui(&app, "onUpdateInstall", vec![json!({ "ok": false, "error": err })]);
+            }
+        }
+    });
+}
+
+#[tauri::command]
+fn open_release_page(state: State<'_, AppState>) {
+    let url = state
+        .inner
+        .lock()
+        .unwrap()
+        .latest_update
+        .as_ref()
+        .map(|u| u.release_url.clone())
+        .unwrap_or_default();
+    if !url.is_empty() {
+        let _ = open::that(url);
+    }
+}
+
+#[cfg_attr(mobile, tauri::mobile_entry_point)]
+pub fn run() {
+    let app_state = AppState::new();
+    let initial_mode = app_state.inner.lock().unwrap().settings.color_mode.clone();
+    tauri::Builder::default()
+        .plugin(tauri_plugin_dialog::init())
+        .manage(app_state)
+        .setup(move |app| {
+            apply_window_theme(app.handle(), &initial_mode);
+            Ok(())
+        })
+        .on_window_event(|window, event| {
+            if matches!(event, tauri::WindowEvent::Destroyed) {
+                let state = window.state::<AppState>();
+                state.adb_stop.store(true, Ordering::Relaxed);
+                state.cancel_scan.store(true, Ordering::Relaxed);
+                if let Ok(guard) = state.qr_stop.lock() {
+                    guard.store(true, Ordering::Relaxed);
+                };
+            }
+        })
+        .invoke_handler(tauri::generate_handler![
+            on_ready,
+            begin_adb_startup,
+            refresh_devices,
+            select_device,
+            start_scan,
+            cancel_scan,
+            poll_live_once,
+            update_setting,
+            pick_projects_dir,
+            reset_projects_dir,
+            restart_adb_server,
+            copy_report,
+            open_projects,
+            open_csv,
+            open_pdf,
+            browse_local,
+            select_history_report,
+            restart_qr,
+            stop_qr,
+            wireless_pair,
+            wireless_connect,
+            wireless_disconnect,
+            check_for_updates,
+            install_update,
+            open_release_page,
+        ])
+        .run(tauri::generate_context!())
+        .expect("error while running SB-Reader v5.5");
+}
