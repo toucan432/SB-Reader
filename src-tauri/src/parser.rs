@@ -851,6 +851,9 @@ pub fn append_csv_master_log(csv_path: &Path, user_label: &str, t: &Telemetry) -
     let now = Local::now().format("%Y-%m-%d %H:%M:%S").to_string();
     let (grade, _) = grade_battery_health(t.battery_asoc);
     let esc = |s: &str| {
+        // A cell starting with = + @ runs as a formula in Excel; keep labels as text
+        let s = if s.starts_with(['=', '+', '@']) { format!("'{}", s) } else { s.to_string() };
+        let s = s.as_str();
         if s.contains(',') || s.contains('"') || s.contains('\n') {
             format!("\"{}\"", s.replace('"', "\"\""))
         } else {
@@ -1094,5 +1097,20 @@ __PARCEL_END__
         assert_eq!(s.power_w, None);
         assert_eq!(s.eta_text, "-");
         assert_eq!(cur, None);
+    }
+
+    #[test]
+    fn csv_quotes_commas_and_formulas() {
+        let dir = std::env::temp_dir().join(format!("sbr_csv_test_{}", std::process::id()));
+        let csv = dir.join("log.csv");
+        let t = Telemetry { marketing_name: Some("Galaxy S25+".into()), battery_asoc: Some(98), ..Default::default() };
+        append_csv_master_log(&csv, "=HYPERLINK(\"x\")", &t).unwrap();
+        append_csv_master_log(&csv, "Bench 3, \"rush\"", &t).unwrap();
+        let out = fs::read_to_string(&csv).unwrap();
+        let _ = fs::remove_dir_all(&dir);
+        let rows: Vec<&str> = out.lines().collect();
+        assert_eq!(rows.len(), 3); // header written once
+        assert!(rows[1].contains("\"'=HYPERLINK(\"\"x\"\")\""), "{}", rows[1]);
+        assert!(rows[2].contains("\"Bench 3, \"\"rush\"\"\""), "{}", rows[2]);
     }
 }

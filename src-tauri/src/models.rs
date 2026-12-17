@@ -221,7 +221,10 @@ pub fn extract_screen_model(
 pub fn sanitize_filename(name: &str) -> String {
     static RE_BAD: OnceLock<Regex> = OnceLock::new();
     let re = RE_BAD.get_or_init(|| Regex::new(r#"[^A-Za-z0-9._-]+"#).unwrap());
-    let cleaned = re.replace_all(name.trim(), "_").trim_matches('_').to_string();
+    // Capped so label + model + folder stay well under the Windows 260-character path limit;
+    // trailing dots are stripped because Windows silently drops them from file names.
+    let cleaned: String = re.replace_all(name.trim(), "_").chars().take(48).collect();
+    let cleaned = cleaned.trim_matches(|c| c == '_' || c == '.').to_string();
     if cleaned.is_empty() {
         "Unknown".to_string()
     } else {
@@ -274,4 +277,18 @@ pub fn grade_battery_health(asoc: Option<i64>) -> (&'static str, &'static str) {
 
 pub fn format_row(label: &str, value: &str) -> String {
     format!("{:<24}: {}", label, value)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn filenames_are_safe_and_short() {
+        assert_eq!(sanitize_filename("Bench 3 / J. Doe \"rush\""), "Bench_3_J._Doe_rush");
+        assert_eq!(sanitize_filename("   "), "Unknown");
+        assert_eq!(sanitize_filename("..."), "Unknown");
+        assert_eq!(sanitize_filename("label."), "label");
+        assert!(sanitize_filename(&"x".repeat(500)).len() <= 48);
+    }
 }

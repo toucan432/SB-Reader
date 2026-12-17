@@ -440,9 +440,12 @@ fn save_and_push_scan(
         sanitize_filename(user_label),
         model_slug
     ));
-    let _ = fs::write(&report_file, &report);
+    let saved = fs::write(&report_file, &report);
 
-    let full_log = format!("{}\n\n[Saved] {}", report, report_file.to_string_lossy());
+    let full_log = match saved {
+        Ok(()) => format!("{}\n\n[Saved] {}", report, report_file.to_string_lossy()),
+        Err(e) => format!("{}\n\n[Not saved] {}: {}", report, report_file.to_string_lossy(), e),
+    };
     let disp_name = parsed
         .marketing_name
         .clone()
