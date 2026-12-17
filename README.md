@@ -99,5 +99,5 @@ both installers attached.
 
 ## License
 
-See [LICENSE.txt](LICENSE.txt). Windows installers include Google's Android Platform-Tools (`adb`),
-which is under the Apache License 2.0.
+[MIT](LICENSE). Windows installers include Google's Android Platform-Tools (`adb`),
+which is under the Apache License 2.0. See [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).
