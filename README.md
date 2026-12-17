@@ -5,7 +5,7 @@
 <h1 align="center">SB-Reader</h1>
 
 <p align="center">
-  Battery health and live power readings for Samsung Galaxy and Google Pixel phones, over USB or Wi-Fi.
+  Battery and power diagnostics for the repair bench. Samsung Galaxy and Google Pixel, over USB or Wireless ADB.
 </p>
 
 <p align="center">
@@ -22,10 +22,10 @@
   <img src="docs/screenshots/overview.png" width="860" alt="Overview tab with battery health, charge level, storage and phone details">
 </p>
 
-Plug in a phone with USB debugging turned on and SB-Reader reads its battery health, charge cycles,
-capacity and first-use date in about a third of a second. Live power, current, voltage and temperature
-start graphing on their own as soon as the phone is connected. Nothing is installed on the phone, and
-nothing leaves your computer.
+A Windows 10 and 11 tool for phone repair technicians. Plug in a phone with USB debugging on and
+SB-Reader reads the OEM state of health, cycle count, capacity and first-use date, then starts live
+charging telemetry for checking ports, cables and adapters. It is read-only: nothing is installed on
+the phone, and nothing leaves the PC.
 
 ## What it reads
 
@@ -35,8 +35,9 @@ nothing leaves your computer.
 | **Live** | Power (W), current (mA), voltage and temperature every 1, 2 or 5 seconds, with peaks and averages |
 | **Performance** | Phone CPU load and memory use, plus an estimate of time to full or time left |
 | **Phone** | Model and model code, firmware, Android version, security patch, RAM and storage |
+| **Settings** | Font size (90 to 130%), font style, dark or light mode, 12 accent colors, auto-scan on connect |
 
-Every scan is saved as a text report, and one CSV per project collects all your scans in a single sheet.
+Every scan is saved as a text report per device, and one CSV per project collects a whole batch in a single sheet.
 
 ## Screenshots
 
@@ -61,8 +62,11 @@ Every scan is saved as a text report, and one CSV per project collects all your 
 
 1. Download **`SB-Reader_<version>_x64_en-US.msi`** from the [latest release](../../releases/latest).
    A `-setup.exe` installer is there too if you prefer it. For a silent install: `msiexec /i SB-Reader_<version>_x64_en-US.msi /qn`.
-2. Run it. ADB comes bundled, so there's nothing else to install.
-3. On the phone, turn on **Developer options > USB debugging**, plug it in and tap **Allow** when it asks.
+2. Run it. ADB comes bundled. The installer isn't code-signed yet, so SmartScreen may warn about an
+   unknown publisher: click **More info > Run anyway**. Each release lists SHA-256 checksums to check
+   the file with `Get-FileHash`.
+3. On the phone, tap **Build number** 7 times (Samsung: **About phone > Software information**), turn on
+   **Developer options > USB debugging**, plug it in and tap **Allow**.
 
 SB-Reader checks this repository for new versions and can update itself (**Settings > App Updates**).
 
