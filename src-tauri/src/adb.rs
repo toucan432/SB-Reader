@@ -666,12 +666,32 @@ pub fn adb_wireless_connect(addr: &str) -> WirelessResult {
     let success = ok && (low.contains("connected to") || low.contains("already connected"));
     WirelessResult {
         success,
-        message: if out.is_empty() {
-            if success { format!("Connected to {}", target) } else { "Connection failed".to_string() }
+        message: if success {
+            if out.is_empty() { format!("Connected to {}", target) } else { out }
         } else {
-            out
+            friendly_connect_error(&target, &out)
         },
         host_ip: target.split(':').next().unwrap_or("").to_string(),
+    }
+}
+
+/// Turns adb's raw socket errors into a next step a technician can act on.
+fn friendly_connect_error(target: &str, out: &str) -> String {
+    let low = out.to_lowercase();
+    if low.contains("10060") || low.contains("timed out") || low.contains("failed to respond") {
+        format!(
+            "No answer from {}. Check the phone is on the same Wi-Fi and use the IP:port shown under Wireless debugging.",
+            target
+        )
+    } else if low.contains("10061") || low.contains("refused") {
+        format!(
+            "{} refused the connection. The port changes whenever Wireless debugging restarts: copy the current one from the phone.",
+            target
+        )
+    } else if out.trim().is_empty() {
+        "Connection failed".to_string()
+    } else {
+        out.trim().to_string()
     }
 }
 
@@ -763,5 +783,15 @@ TESTPIXB01             device usb:1-2 product:shiba model:Pixel_8 device:shiba t
         assert_eq!(devs.len(), 2);
         assert!(devs.iter().all(|d| d.brand == "pixel"));
         assert_ne!(devs[0].name, devs[1].name, "{:?}", devs.iter().map(|d| &d.name).collect::<Vec<_>>());
+    }
+
+    #[test]
+    fn connect_errors_are_actionable() {
+        let m = friendly_connect_error("192.0.2.1:5555", "cannot connect to 192.0.2.1:5555: A connection attempt failed ... (10060)");
+        assert!(m.starts_with("No answer from 192.0.2.1:5555"));
+        let m = friendly_connect_error("192.168.1.5:40000", "cannot connect to 192.168.1.5:40000: No connection could be made because the target machine actively refused it. (10061)");
+        assert!(m.contains("refused") && m.contains("port changes"));
+        assert_eq!(friendly_connect_error("x", ""), "Connection failed");
+        assert_eq!(friendly_connect_error("x", " other error \n"), "other error");
     }
 }
