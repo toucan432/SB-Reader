@@ -1039,10 +1039,9 @@
   /* When a row is too narrow (small window, large font), the control drops
      under its label instead of squeezing the label to one word per line */
   .set-row { flex-wrap: wrap; row-gap: 6px; }
-  .set-row > div:first-child { flex: 1 1 160px; min-width: 0; }
-  .set-row > :last-child:not(:first-child) { margin-left: auto; }
+  .set-row:not(.set-stack) > div:first-child { flex: 1 1 160px; min-width: 0; }
+  .set-row:not(.set-stack) > :last-child:not(:first-child) { margin-left: auto; }
   .set-row.set-stack { flex-direction: column; align-items: stretch; }
-  .set-row.set-stack > * { flex: none; margin-left: 0; }
   .set-title { font-size: 12.5px; font-weight: 600; color: var(--fg-title); }
   .set-desc { font-size: 11px; color: var(--fg-muted); margin-top: 2px; }
 
@@ -1804,7 +1803,7 @@
               <option value="jetbrains">JetBrains Mono / Lucida Console</option>
             </select>
           </div>
-          <div class="set-row" style="flex-direction:column;align-items:stretch;gap:8px">
+          <div class="set-row set-stack" style="gap:8px">
             <div><div class="set-title">Accent Theme</div><div class="set-desc">Active tab, buttons, and bar accent color</div></div>
             <div class="theme-swatches">
               <button id="thEmerald" class="th-btn active" onclick="saveSet('accent_theme', 'emerald')"><span class="th-dot" style="background:#22c55e"></span>Emerald</button>
@@ -1849,7 +1848,7 @@
               Scan
             </button>
           </div>
-          <div class="set-row" style="flex-direction:column;align-items:stretch;gap:7px">
+          <div class="set-row set-stack" style="gap:7px">
             <div style="display:flex;justify-content:space-between;align-items:center;gap:8px">
               <div><div class="set-title">App Updates (<span id="setAppVer"></span>)</div><div class="set-desc">Check GitHub Releases and install updates automatically</div></div>
               <div class="btn-group">
