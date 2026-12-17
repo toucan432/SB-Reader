@@ -2322,6 +2322,8 @@
     if (prevTab === "wireless" && tab !== "wireless" && qrStarted) {
       qrStarted = false;
       pyCall("stop_qr");
+      // Pairing has stopped, so the old code can no longer be scanned
+      document.getElementById("qrBox").innerHTML = "";
     }
     if (tab === "wireless" && !qrStarted) {
       loadQr();
