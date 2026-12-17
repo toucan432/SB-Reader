@@ -75,7 +75,9 @@ jobs:
           Get-ChildItem src-tauri/resources/platform-tools
 
       - name: Build Setup EXE (NSIS) and MSI
-        run: tauri build --bundles nsis,msi
+        # Quoted: unquoted, PowerShell turns nsis,msi into an array that the
+        # npm tauri.ps1 shim passes on as "nsis msi", which the CLI rejects.
+        run: tauri build --bundles "nsis,msi"
 
       - name: Collect outputs
         run: |
