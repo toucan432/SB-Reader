@@ -2004,6 +2004,11 @@
       const el = document.getElementById(id);
       if (el) el.textContent = "00:00 | 0 samples";
     });
+    // Peaks and averages describe the cleared history, so reset them too
+    [["lvPowerSub", "Peak: -"], ["lvCurrSub", "Avg: -"], ["lvTempSub", "Peak: -"]].forEach(([id, txt]) => {
+      const el = document.getElementById(id);
+      if (el) el.textContent = txt;
+    });
     drawLiveCharts();
   }
 
