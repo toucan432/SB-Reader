@@ -274,7 +274,7 @@ fn build_overview_payload(phone_name: &str, t: &Telemetry, temp_unit: &str) -> V
             parts.push(bar_cap);
         }
         if let (Some(vv), Some(ma)) = (t.battery_voltage_v, t.battery_current_ma) {
-            let pw = ((vv * ma as f64 / 1000.0) * 10.0).round() / 10.0;
+            let pw = ((vv * ma as f64 / 1000.0) * 10.0).round() / 10.0 + 0.0; // + 0.0 turns -0.0 into 0.0
             let sign = if pw > 0.0 { "+" } else { "" };
             parts.push(format!("{}{:.1} W", sign, pw));
         }
@@ -1070,7 +1070,8 @@ async fn poll_live_once(state: State<'_, AppState>) -> Result<Value, String> {
         (
             dev.serial.clone(),
             st.live_prev_cpu,
-            st.live_ua_serials.contains(&dev.serial),
+            // Pixel sysfs current is always microamps; others are learned per phone
+            st.live_ua_serials.contains(&dev.serial) || dev.brand == "pixel",
             mm,
         )
     };
@@ -1720,4 +1721,40 @@ pub fn run() {
         ])
         .run(tauri::generate_context!())
         .expect("error while running SB-Reader");
+}
+
+#[cfg(test)]
+mod overview_tests {
+    use super::*;
+
+    #[test]
+    fn empty_scan_shows_placeholders() {
+        let t = Telemetry::default();
+        let v = build_overview_payload("Phone", &t, "C");
+        let s = v.to_string();
+        assert!(!s.contains("NaN") && !s.contains("inf"));
+        assert_eq!(v["kv_soh"], "N/A");
+        assert_eq!(v["stat_cycles"], "N/A");
+        assert_eq!(v["chip_temp"], "-");
+    }
+
+    #[test]
+    fn idle_power_never_shows_minus_zero() {
+        let t = Telemetry {
+            battery_current_level: Some(100),
+            battery_voltage_v: Some(4.29),
+            battery_current_ma: Some(-5),
+            ..Default::default()
+        };
+        let v = build_overview_payload("Phone", &t, "C");
+        let title = v["bat_bar_title"].as_str().unwrap();
+        assert!(title.ends_with("0.0 W") && !title.contains("-0.0"), "{}", title);
+    }
+
+    #[test]
+    fn fahrenheit_conversion() {
+        assert_eq!(fmt_temp(Some(25.0), "F"), "77.0 \u{b0}F");
+        assert_eq!(fmt_temp(Some(-5.0), "C"), "-5.0 \u{b0}C");
+        assert_eq!(fmt_temp(None, "F"), "-");
+    }
 }

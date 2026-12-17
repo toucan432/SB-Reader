@@ -159,6 +159,18 @@ fn format_epoch_or_date(raw: &str) -> Option<String> {
     None
 }
 
+/// Android reports battery temperature in tenths of a degree Celsius
+/// (dumpsys "temperature: 277" and sysfs "temp" both mean 27.7 C), including
+/// single-digit and negative values from a cold phone ("85" = 8.5 C, "-50" = -5.0 C).
+fn tenths_to_celsius(v: i64) -> Option<f64> {
+    let c = v as f64 / 10.0;
+    if (-30.0..=95.0).contains(&c) {
+        Some(c)
+    } else {
+        None
+    }
+}
+
 fn first_int(s: &str) -> Option<i64> {
     let b = s.as_bytes();
     let mut i = 0;
@@ -300,13 +312,8 @@ pub fn parse_fast_adb_dump(
             }
         } else if low.starts_with("temperature:") && t.battery_temp_c.is_none() {
             if let Some(v) = first_int(line) {
-                let c = if v.abs() > 100 {
-                    v as f64 / 10.0
-                } else {
-                    v as f64
-                };
-                if (-10.0..=90.0).contains(&c) {
-                    t.battery_temp_c = Some((c * 10.0).round() / 10.0);
+                if let Some(c) = tenths_to_celsius(v) {
+                    t.battery_temp_c = Some(c);
                 }
             }
         } else if low.starts_with("technology:") && t.battery_tech.is_none() {
@@ -397,10 +404,6 @@ pub fn parse_fast_adb_dump(
         .to_string(),
     );
 
-    if let Some(rc) = raw_curr {
-        let st = t.battery_status.as_deref().unwrap_or("Unknown");
-        t.battery_current_ma = Some(normalize_current_ma(rc, st, raw_curr_is_ua));
-    }
 
     t.battery_capacity_mah = sys_cap_full;
     t.battery_design_mah = sys_cap_des;
@@ -466,6 +469,14 @@ pub fn parse_fast_adb_dump(
                 t.oneui_version = Some(format!("One UI {}.{}", major, minor));
             }
         }
+    }
+
+    // Current: Samsung sysfs reports mA, Pixel (like the kernel ABI) reports uA.
+    // Decided after the brand is known so small Pixel readings near full aren't read as mA.
+    if let Some(rc) = raw_curr {
+        let st = t.battery_status.as_deref().unwrap_or("Unknown");
+        let is_ua = raw_curr_is_ua || t.device_brand == "pixel";
+        t.battery_current_ma = Some(normalize_current_ma(rc, st, is_ua));
     }
 
     t.screen_model = extract_screen_model(
@@ -583,10 +594,7 @@ pub fn parse_live_telemetry_dump(
             }
         } else if low.starts_with("temperature:") && s.temp_c.is_none() {
             if let Some(v) = first_int(line) {
-                let c = if v.abs() > 100 { v as f64 / 10.0 } else { v as f64 };
-                if (-10.0..=90.0).contains(&c) {
-                    s.temp_c = Some((c * 10.0).round() / 10.0);
-                }
+                s.temp_c = tenths_to_celsius(v);
             }
         } else if low.starts_with("charge counter:") && s.charge_counter_mah.is_none() {
             if let Some(v) = first_uint(line) {
@@ -625,10 +633,7 @@ pub fn parse_live_telemetry_dump(
     }
     if s.temp_c.is_none() {
         if let Some(ts) = sys_vals.get("temp").and_then(|v| first_int(v)) {
-            let c = if ts.abs() > 100 { ts as f64 / 10.0 } else { ts as f64 };
-            if (-10.0..=90.0).contains(&c) {
-                s.temp_c = Some((c * 10.0).round() / 10.0);
-            }
+            s.temp_c = tenths_to_celsius(ts);
         }
     }
     if s.charge_counter_mah.is_none() {
@@ -910,5 +915,184 @@ LLB MAN: 20250109
         assert_eq!(t.battery_cycles, Some(490.36));
         assert_eq!(t.battery_asoc, Some(98));
         assert_eq!(t.device_brand, "samsung");
+    }
+
+    // Pixel: no Samsung keys; health comes from charge_full / charge_full_design,
+    // cycles from sysfs, and current_now is in microamps.
+    #[test]
+    fn pixel_health_from_capacity_and_microamp_current() {
+        let dump = "\
+[ro.product.manufacturer]: [Google]
+[ro.product.model]: [Pixel 8]
+[ro.product.device]: [shiba]
+[ro.build.id]: [BP1A.250505.005]
+[ro.build.version.release]: [16]
+[ro.build.version.security_patch]: [2025-11-05]
+MemTotal:        7834280 kB
+Current Battery Service state:
+  AC powered: false
+  USB powered: true
+  status: 5
+  level: 100
+  voltage: 4402
+  temperature: 285
+  technology: Li-ion
+  charge counter: 4300000
+/sys/class/power_supply/battery/charge_full: 4300000
+/sys/class/power_supply/battery/charge_full_design: 4575000
+/sys/class/power_supply/battery/cycle_count: 123
+/sys/class/power_supply/battery/current_now: 8000
+STAT_STORAGE 31250000 15625000 4096
+";
+        let t = parse_fast_adb_dump(dump, "PX", None);
+        assert_eq!(t.device_brand, "pixel");
+        assert_eq!(t.battery_capacity_mah, Some(4300));
+        assert_eq!(t.battery_design_mah, Some(4575));
+        assert_eq!(t.battery_asoc, Some(94)); // 4300 / 4575 = 93.99%
+        assert_eq!(t.battery_cycles, Some(123.0));
+        assert_eq!(t.battery_current_ma, Some(8)); // 8000 uA, not 8000 mA
+        assert_eq!(t.battery_voltage_v, Some(4.402));
+        assert_eq!(t.battery_temp_c, Some(28.5));
+        assert_eq!(t.battery_status.as_deref(), Some("Full"));
+        assert_eq!(t.power_source.as_deref(), Some("USB"));
+        assert_eq!(t.ram_total_gb.as_deref(), Some("8 GB"));
+        assert_eq!(t.storage_used_pct, Some(50));
+        assert_eq!(t.storage_free_gb, Some(64.0));
+        assert_eq!(t.android_version.as_deref(), Some("16"));
+        assert_eq!(t.meid_or_serial.as_deref(), Some("PX"));
+    }
+
+    // Samsung sysfs current_now is in mA and must stay mA
+    #[test]
+    fn samsung_current_now_is_milliamps() {
+        let dump = "\
+[ro.product.manufacturer]: [samsung]
+[ro.product.model]: [SM-S936U]
+  status: 2
+  level: 79
+  voltage: 4125
+/sys/class/power_supply/battery/current_now: 779
+";
+        let t = parse_fast_adb_dump(dump, "S", None);
+        assert_eq!(t.battery_current_ma, Some(779));
+        assert_eq!(t.battery_status.as_deref(), Some("Charging"));
+    }
+
+    // A generic phone that shares almost nothing must parse without panics or guesses
+    #[test]
+    fn generic_android_missing_fields_stay_empty() {
+        let dump = "\
+[ro.product.manufacturer]: [Nothing]
+[ro.product.model]: [A065]
+  level: 55
+  status: 3
+/sys/class/power_supply/battery/charge_full_design: 0
+STAT_STORAGE 0 0 4096
+";
+        let t = parse_fast_adb_dump(dump, "", None);
+        assert_eq!(t.device_brand, "android");
+        assert_eq!(t.battery_asoc, None);
+        assert_eq!(t.battery_cycles, None);
+        assert_eq!(t.battery_first_use, None);
+        assert_eq!(t.battery_design_mah, None); // 0 is not a capacity
+        assert_eq!(t.battery_temp_c, None);
+        assert_eq!(t.battery_current_ma, None);
+        assert_eq!(t.storage_used_pct, None); // zero blocks: no divide by zero
+        let report = format_diagnostic_report("Bench 1", "Phone", &t);
+        assert!(report.contains("N/A"));
+        assert!(!report.contains("NaN") && !report.contains("inf"));
+    }
+
+    #[test]
+    fn cold_and_hot_temperatures_are_tenths() {
+        let t = parse_fast_adb_dump("  temperature: 85\n", "", None);
+        assert_eq!(t.battery_temp_c, Some(8.5));
+        let t = parse_fast_adb_dump("  temperature: -50\n", "", None);
+        assert_eq!(t.battery_temp_c, Some(-5.0));
+        let t = parse_fast_adb_dump("  temperature: 412\n", "", None);
+        assert_eq!(t.battery_temp_c, Some(41.2));
+        let t = parse_fast_adb_dump("  temperature: 9999\n", "", None);
+        assert_eq!(t.battery_temp_c, None); // sensor garbage is dropped
+        let (s, _) = parse_live_telemetry_dump("SYS_temp:73\nSYS_voltage_now:4100000\n", None);
+        assert_eq!(s.temp_c, Some(7.3));
+    }
+
+    #[test]
+    fn live_sample_power_eta_cpu_ram() {
+        let raw = "\
+  USB powered: true
+  status: 2
+  level: 50
+  voltage: 4000
+  temperature: 300
+  charge counter: 2400000
+  batteryCurrentMicroamps: 1200000
+cpu  100 0 100 700 100 0 0 0 0 0
+MemTotal:        8388608 kB
+MemAvailable:    2097152 kB
+";
+        let prev = Some((700u64, 900u64)); // idle 700, total 900
+        let (s, cur) = parse_live_telemetry_dump(raw, prev);
+        assert_eq!(s.current_ma, Some(1200));
+        assert_eq!(s.power_w, Some(4.8)); // 4.0 V x 1.2 A
+        assert_eq!(s.voltage_v, Some(4.0));
+        assert_eq!(s.temp_c, Some(30.0));
+        assert_eq!(s.charge_counter_mah, Some(2400));
+        // 2400 mAh at 50% -> 2400 mAh left at 1200 mA = 2 h
+        assert_eq!(s.eta_text, "Est. 2 h 0 m to full");
+        assert_eq!(cur, Some((800, 1000)));
+        // delta total 100, delta idle 100 -> 0% busy
+        assert_eq!(s.cpu_pct, Some(0));
+        assert_eq!(s.ram_total_gb, Some(8.0));
+        assert_eq!(s.ram_used_gb, Some(6.0));
+        assert_eq!(s.ram_pct, Some(75));
+        assert_eq!(s.power_source, "USB");
+    }
+
+    #[test]
+    fn live_sample_discharging_and_zero_divisors() {
+        let raw = "\
+  status: 3
+  level: 40
+  voltage: 3800
+  charge counter: 1600000
+  batteryCurrentMicroamps: 400000
+cpu  1 0 1 1 0 0 0 0 0 0
+MemTotal:        0 kB
+MemAvailable:    0 kB
+";
+        // Same CPU counters as before: no time passed, so no CPU %
+        let (s, _) = parse_live_telemetry_dump(raw, Some((1, 3)));
+        assert_eq!(s.current_ma, Some(-400)); // discharging is always negative
+        assert_eq!(s.power_w, Some(-1.52));
+        assert_eq!(s.eta_text, "Est. 4 h 0 m left");
+        assert_eq!(s.cpu_pct, None);
+        assert_eq!(s.ram_pct, None);
+    }
+
+    #[test]
+    fn live_sample_from_binder_parcel() {
+        // service call batteryproperties: status 0, present 1, value -350000 uA
+        let raw = "\
+  status: 3
+  level: 60
+  voltage: 3900
+__PARCEL_NOW__
+Result: Parcel(00000000 00000000 00000001 fffaa8d0 ffffffff '................')
+__PARCEL_END__
+";
+        let (s, _) = parse_live_telemetry_dump(raw, None);
+        assert_eq!(s.current_ma, Some(-350));
+        assert!(s.raw_is_ua);
+    }
+
+    #[test]
+    fn empty_live_dump_is_harmless() {
+        let (s, cur) = parse_live_telemetry_dump("", None);
+        assert_eq!(s.level, None);
+        assert_eq!(s.current_ma, None);
+        assert_eq!(s.power_w, None);
+        assert_eq!(s.eta_text, "-");
+        assert_eq!(cur, None);
     }
 }
