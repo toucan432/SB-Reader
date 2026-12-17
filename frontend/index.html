@@ -1985,7 +1985,9 @@
   }
 
   function setLiveRate(sec) {
+    if (![1, 2, 5].includes(sec)) sec = 1;
     liveIntervalSec = sec;
+    try { localStorage.setItem("sbLiveRate", String(sec)); } catch (e) {}
     [1, 2, 5].forEach(n => {
       const a = document.getElementById("int" + n);
       const b = document.getElementById("pint" + n);
@@ -2897,6 +2899,8 @@
     hideBootOverlay();
     pyCall("begin_adb_startup");
   }
+  // Restore the last Live refresh rate (1, 2 or 5 s)
+  try { setLiveRate(parseInt(localStorage.getItem("sbLiveRate") || "1", 10)); } catch (e) {}
   document.addEventListener("DOMContentLoaded", notifyReady);
   notifyReady();
   setTimeout(hideBootOverlay, 1200);
