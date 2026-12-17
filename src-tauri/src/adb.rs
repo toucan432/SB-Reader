@@ -706,3 +706,62 @@ pub fn adb_list_mdns_services() -> Vec<MdnsService> {
     }
     list
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn cache(serial: &str, mfg: &str, mkt: &str, hw: &str) {
+        prop_cache()
+            .lock()
+            .unwrap()
+            .insert(serial.to_string(), (mfg.to_string(), mkt.to_string(), hw.to_string()));
+    }
+
+    #[test]
+    fn unauthorized_and_offline_devices() {
+        let sock = AdbSocketClient::new();
+        let raw = "\
+TESTUNAUTH01           unauthorized usb:1-1 transport_id:3
+TESTOFFLINE1           offline transport_id:4
+";
+        let devs = detect_adb_devices(&sock, Some(raw));
+        assert_eq!(devs.len(), 1); // offline is skipped
+        assert!(!devs[0].authorized);
+        assert_eq!(devs[0].connection, "USB");
+        assert!(devs[0].name.contains("Allow"));
+        assert!(detect_adb_devices(&sock, Some("")).is_empty());
+    }
+
+    #[test]
+    fn same_phone_on_usb_and_wifi_is_listed_once() {
+        let sock = AdbSocketClient::new();
+        cache("TESTDEDUP01", "samsung", "Galaxy S25+", "TESTDEDUP01");
+        cache("adb-TESTDEDUP01-AbCd._adb-tls-connect._tcp", "samsung", "Galaxy S25+", "TESTDEDUP01");
+        // Wi-Fi listed first: USB must still win
+        let raw = "\
+adb-TESTDEDUP01-AbCd._adb-tls-connect._tcp device product:pa2qcsx model:SM_S936U device:pa2q transport_id:2
+TESTDEDUP01            device usb:1-1 product:pa2qcsx model:SM_S936U device:pa2q transport_id:1
+";
+        let devs = detect_adb_devices(&sock, Some(raw));
+        assert_eq!(devs.len(), 1);
+        assert_eq!(devs[0].connection, "USB");
+        assert_eq!(devs[0].brand, "samsung");
+        assert_eq!(devs[0].serial, "TESTDEDUP01");
+    }
+
+    #[test]
+    fn two_phones_of_the_same_model_are_numbered() {
+        let sock = AdbSocketClient::new();
+        cache("TESTPIXA01", "Google", "", "TESTPIXA01");
+        cache("TESTPIXB01", "Google", "", "TESTPIXB01");
+        let raw = "\
+TESTPIXA01             device usb:1-1 product:shiba model:Pixel_8 device:shiba transport_id:5
+TESTPIXB01             device usb:1-2 product:shiba model:Pixel_8 device:shiba transport_id:6
+";
+        let devs = detect_adb_devices(&sock, Some(raw));
+        assert_eq!(devs.len(), 2);
+        assert!(devs.iter().all(|d| d.brand == "pixel"));
+        assert_ne!(devs[0].name, devs[1].name, "{:?}", devs.iter().map(|d| &d.name).collect::<Vec<_>>());
+    }
+}
