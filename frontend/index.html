@@ -2227,15 +2227,26 @@
     btn.addEventListener("click", () => switchTab(btn.dataset.tab));
   });
 
+  let qrLoading = false;
   async function loadQr() {
+    if (qrLoading) return;
+    qrLoading = true;
     try {
       const res = await pyCall("restart_qr");
+      if (activeTab !== "wireless") {
+        // User left the tab before pairing started: don't leave it running
+        pyCall("stop_qr");
+        return;
+      }
       if (res && res.svg) {
         qrStarted = true;
         document.getElementById("qrBox").innerHTML = res.svg;
         window.__sb.setWifiStatus(res.status || "Waiting for QR scan...", "", "");
       }
-    } catch (e) {}
+    } catch (e) {
+    } finally {
+      qrLoading = false;
+    }
   }
 
   function switchTab(tab) {
