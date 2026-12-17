@@ -1839,6 +1839,24 @@
   let liveFailCount = 0;
   let liveInFlight = false;
   let liveGen = 0;
+  let liveUserStopped = false;   // user pressed Stop Live; don't auto-restart
+  let liveDevice = "";           // phone the live data belongs to
+
+  // Start Live by itself as soon as an authorized phone is connected.
+  function autoStartLive(selected, connected) {
+    if (!connected) {
+      liveDevice = "";
+      liveUserStopped = false;   // next connection auto-starts again
+      return;
+    }
+    if (selected !== liveDevice) {
+      // Different phone: don't mix its readings into the old graphs
+      if (liveDevice) clearLiveGraphs();
+      liveDevice = selected;
+      liveUserStopped = false;
+    }
+    if (!liveActive && !liveUserStopped) toggleLive();
+  }
   const LIVE_MAX_PTS = 90;
 
   function updateLiveButtons() {
@@ -1911,9 +1929,12 @@
 
   function toggleLive() {
     if (liveActive) {
+      // A manual stop sticks until the phone is reconnected or changed
+      liveUserStopped = true;
       stopLive("Live monitor stopped");
       return;
     }
+    liveUserStopped = false;
     liveActive = true;
     liveFailCount = 0;
     liveStartMs = Date.now();
@@ -2673,6 +2694,9 @@
         sel.value = selected;
       }
       sel.classList.toggle("visible", names.length > 1);
+      const connected = stateClass === "ok" && !!selected && names.length > 0
+        && !selected.includes("[Tap Allow");   // unauthorized: nothing to read yet
+      autoStartLive(selected, connected);
     },
     setLabelIfEmpty(owner) {
       const inp = document.getElementById("labelInput");
