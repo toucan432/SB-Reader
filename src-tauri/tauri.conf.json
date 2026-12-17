@@ -57,7 +57,7 @@
         "dialogImagePath": "windows/wix-dialog.bmp"
       }
     },
-    "copyright": "Copyright (c) 2026 SB-Reader Tools",
+    "copyright": "Copyright (c) 2026 Shayne Bulmer",
     "licenseFile": "windows/License.rtf"
   }
 }

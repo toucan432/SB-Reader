@@ -92,8 +92,11 @@ if (-not $SkipTests) {
     Write-Step 'Running tests'
     Push-Location $tauriDir
     try {
+        $ErrorActionPreference = 'Continue'
         cargo test --lib --quiet
-        if ($LASTEXITCODE -ne 0) { Stop-Build 'Tests failed.' }
+        $testExit = $LASTEXITCODE
+        $ErrorActionPreference = 'Stop'
+        if ($testExit -ne 0) { Stop-Build 'Tests failed.' }
     }
     finally { Pop-Location }
 }
@@ -102,8 +105,14 @@ if (-not $SkipTests) {
 Write-Step "Building optimized release ($Bundles)"
 Push-Location $tauriDir
 try {
+    # cargo writes progress to stderr. When this script's output is redirected
+    # (.\build.ps1 *> build.log), Windows PowerShell turns those lines into
+    # errors and 'Stop' would end the build, so rely on the exit code instead.
+    $ErrorActionPreference = 'Continue'
     cargo tauri build --bundles $Bundles
-    if ($LASTEXITCODE -ne 0) { Stop-Build 'cargo tauri build failed (see the error above).' }
+    $buildExit = $LASTEXITCODE
+    $ErrorActionPreference = 'Stop'
+    if ($buildExit -ne 0) { Stop-Build 'cargo tauri build failed (see the error above).' }
 }
 finally { Pop-Location }
 

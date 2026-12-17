@@ -1,8 +1,10 @@
 [package]
 name = "sb-reader"
 version = "5.6.0"
-description = "SB-Reader v5.5 - Fast ADB Battery Diagnostics (Samsung & Google Pixel)"
-authors = ["SB-Reader Tools"]
+description = "Battery and power diagnostics for Samsung Galaxy and Google Pixel phones over ADB"
+authors = ["Shayne Bulmer"]
+license = "MIT"
+repository = "https://github.com/toucan432/SB-Reader"
 edition = "2021"
 
 [lib]
