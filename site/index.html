@@ -307,7 +307,7 @@
       <div class="steps">
         <div class="step reveal">
           <h3>Install SB-Reader</h3>
-          <p>Run the Setup file. Google's ADB tools come bundled, so there's nothing else to install.</p>
+          <p>Run the downloaded MSI installer. Google's ADB tools come bundled, so there's nothing else to install.</p>
         </div>
         <div class="step reveal">
           <h3>Turn on USB debugging</h3>
@@ -436,18 +436,18 @@
   }), { rootMargin: "0px 0px -8% 0px" });
   document.querySelectorAll(".reveal").forEach(el => io.observe(el));
 
-  // Point every download button straight at the newest Setup EXE.
+  // Point every download button straight at the newest MSI installer.
   // Falls back to the Releases page if GitHub can't be reached.
   fetch("https://api.github.com/repos/toucan432/SB-Reader/releases/latest")
     .then(r => r.ok ? r.json() : Promise.reject())
     .then(rel => {
-      const exe = rel.assets.find(a => a.name.endsWith("-setup.exe"));
+      const exe = rel.assets.find(a => a.name.endsWith(".msi")) || rel.assets.find(a => a.name.endsWith("-setup.exe"));
       if (!exe) return;
       document.querySelectorAll(".dl-link").forEach(a => a.href = exe.browser_download_url);
       const mb = (exe.size / 1048576).toFixed(1);
       document.getElementById("dlMeta").innerHTML =
         rel.tag_name + " &middot; " + mb + " MB &middot; Windows 10 and 11 &middot; " +
-        '<a href="' + rel.html_url + '">MSI and release notes</a>';
+        '<a href="' + rel.html_url + '">Setup EXE and release notes</a>';
       document.getElementById("relPill").href = rel.html_url;
       document.getElementById("relText").textContent = (rel.name || rel.tag_name) + " is out";
       document.getElementById("footVer").textContent = "Latest: " + rel.tag_name;

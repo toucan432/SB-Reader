@@ -59,8 +59,8 @@ Every scan is saved as a text report, and one CSV per project collects all your 
 
 ## Install
 
-1. Download **`SB-Reader_<version>_x64-setup.exe`** from the [latest release](../../releases/latest).
-   Use the `.msi` instead if you deploy to many PCs or need a silent install (`msiexec /i SB-Reader_<version>_x64_en-US.msi /qn`).
+1. Download **`SB-Reader_<version>_x64_en-US.msi`** from the [latest release](../../releases/latest).
+   A `-setup.exe` installer is there too if you prefer it. For a silent install: `msiexec /i SB-Reader_<version>_x64_en-US.msi /qn`.
 2. Run it. ADB comes bundled, so there's nothing else to install.
 3. On the phone, turn on **Developer options > USB debugging**, plug it in and tap **Allow** when it asks.
 
