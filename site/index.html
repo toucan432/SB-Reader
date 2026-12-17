@@ -102,7 +102,6 @@
   .tabs button[aria-selected="true"] { color: var(--text); border-bottom-color: var(--accent); }
   .shot { padding: 10px; margin: 0; }
   .shot img { width: 100%; border-radius: 2px; background: #202020; aspect-ratio: 1422 / 754; }
-  .shot[hidden] { display: none; }
   .shot figcaption { font-size: 13.5px; color: var(--muted); padding: 10px 2px 2px; }
 
   /* sections */
@@ -146,7 +145,7 @@
   /* footer */
   footer { margin-top: 80px; background: #191919; border-top: 1px solid var(--line); font-size: 14px; color: var(--muted); }
   footer .cols { display: grid; grid-template-columns: 2fr 1fr 1fr; gap: 32px; padding: 40px 0 28px; }
-  footer h4 { color: var(--text); font-size: 13px; text-transform: uppercase; letter-spacing: .06em; margin: 0 0 10px; font-weight: 650; }
+  footer h3 { color: var(--text); font-size: 13px; text-transform: uppercase; letter-spacing: .06em; margin: 0 0 10px; font-weight: 650; }
   footer ul { list-style: none; margin: 0; padding: 0; }
   footer li { margin: 6px 0; }
   footer a { color: var(--muted); }
@@ -214,26 +213,26 @@
           <button role="tab" id="t-performance" aria-controls="p-performance" aria-selected="false" tabindex="-1">Performance</button>
           <button role="tab" id="t-report" aria-controls="p-report" aria-selected="false" tabindex="-1">Report</button>
         </div>
-        <figure class="shot" role="tabpanel" id="p-overview" aria-labelledby="t-overview">
+        <div role="tabpanel" id="p-overview" aria-labelledby="t-overview"><figure class="shot">
           <img src="img/overview.png" width="1422" height="754" fetchpriority="high"
                alt="Overview tab: Galaxy S25+ with 98% battery health, 490.46 charge cycles, charge level, storage, and phone model, firmware and Android version">
           <figcaption>Overview: state of health, cycles, capacity, voltage, temperature and device details from one scan.</figcaption>
-        </figure>
-        <figure class="shot" role="tabpanel" id="p-live" aria-labelledby="t-live" hidden>
+        </figure></div>
+        <div role="tabpanel" id="p-live" aria-labelledby="t-live" hidden><figure class="shot">
           <img src="img/live.png" width="1422" height="754" loading="lazy"
                alt="Live tab: one-second graphs of power in watts, current in milliamps, battery temperature and voltage">
           <figcaption>Live: power, current, temperature and voltage sampled every 1, 2 or 5 seconds.</figcaption>
-        </figure>
-        <figure class="shot" role="tabpanel" id="p-performance" aria-labelledby="t-performance" hidden>
+        </figure></div>
+        <div role="tabpanel" id="p-performance" aria-labelledby="t-performance" hidden><figure class="shot">
           <img src="img/performance.png" width="1422" height="754" loading="lazy"
                alt="Performance tab: CPU load and memory usage graphs with a charge time estimate">
           <figcaption>Performance: CPU load, memory use and a time-to-full or time-left estimate.</figcaption>
-        </figure>
-        <figure class="shot" role="tabpanel" id="p-report" aria-labelledby="t-report" hidden>
+        </figure></div>
+        <div role="tabpanel" id="p-report" aria-labelledby="t-report" hidden><figure class="shot">
           <img src="img/report.png" width="1422" height="754" loading="lazy"
                alt="Log tab: saved diagnostic report with model, firmware, battery health 98% Excellent, 490.46 cycles and first-use date 2025-02-01">
           <figcaption>Report: every scan is saved as a text report and added to a combined CSV.</figcaption>
-        </figure>
+        </figure></div>
       </div>
     </div>
   </div>
@@ -344,7 +343,7 @@
         <p style="margin:0;max-width:320px">Battery and power diagnostics for Samsung Galaxy and Google Pixel phones. Windows 10 and 11.</p>
       </div>
       <div>
-        <h4>Product</h4>
+        <h3>Product</h3>
         <ul>
           <li><a href="#features">Features</a></li>
           <li><a href="#setup">Setup</a></li>
@@ -353,7 +352,7 @@
         </ul>
       </div>
       <div>
-        <h4>Project</h4>
+        <h3>Project</h3>
         <ul>
           <li><a class="dl-link" href="https://github.com/toucan432/SB-Reader/releases/latest">Download</a></li>
           <li><a href="https://github.com/toucan432/SB-Reader/releases">Release notes</a></li>
@@ -386,7 +385,9 @@
     t.addEventListener("click", () => selectTab(t));
     t.addEventListener("keydown", e => {
       const d = e.key === "ArrowRight" ? 1 : e.key === "ArrowLeft" ? -1 : 0;
-      if (d) { e.preventDefault(); selectTab(tabs[(i + d + tabs.length) % tabs.length], true); }
+      const n = tabs.length;
+      const next = d ? tabs[(i + d + n) % n] : e.key === "Home" ? tabs[0] : e.key === "End" ? tabs[n - 1] : null;
+      if (next) { e.preventDefault(); selectTab(next, true); }
     });
   });
 
