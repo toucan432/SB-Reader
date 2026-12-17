@@ -1,6 +1,6 @@
 [package]
 name = "sb-reader"
-version = "5.5.2"
+version = "5.6.0"
 description = "SB-Reader v5.5 - Fast ADB Battery Diagnostics (Samsung & Google Pixel)"
 authors = ["SB-Reader Tools"]
 edition = "2021"
