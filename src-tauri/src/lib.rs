@@ -730,29 +730,32 @@ fn do_refresh_devices(
         };
 
         if !names.is_empty() {
+            // A phone that hasn't accepted the USB debugging prompt is attached but can't be read
+            let authorized = cur_dev.as_ref().map(|d| d.authorized).unwrap_or(true);
+            let (conn_text, conn_state) = if authorized {
+                (format!("{} Connected", selected), "ok")
+            } else {
+                ("Unlock the phone and tap Allow".to_string(), "warn")
+            };
             emit_ui(
                 &app,
                 "setDevices",
-                vec![
-                    json!(names),
-                    json!(selected),
-                    json!(format!("{} Connected", selected)),
-                    json!("ok"),
-                ],
+                vec![json!(names), json!(selected), json!(conn_text), json!(conn_state)],
             );
             if let Some(owner) = extract_owner_from_phone_name(&selected) {
                 emit_ui(&app, "setLabelIfEmpty", vec![json!(owner)]);
             }
             if !silent {
-                emit_ui(
-                    &app,
-                    "setStatus",
-                    vec![json!(format!(
+                let msg = if authorized {
+                    format!(
                         "Ready | Connected via ADB | Devices: {} | SB-Reader {}",
                         names.len(),
                         APP_VERSION
-                    ))],
-                );
+                    )
+                } else {
+                    "Phone found: unlock it and tap Allow on the USB debugging prompt".to_string()
+                };
+                emit_ui(&app, "setStatus", vec![json!(msg)]);
             }
             if should_autoscan {
                 if auto_switch {
