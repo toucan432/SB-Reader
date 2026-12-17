@@ -18,7 +18,7 @@ pub struct Settings {
     pub accent_theme: String,
     #[serde(default = "default_projects_dir_string")]
     pub projects_dir: String,
-    #[serde(default)]
+    #[serde(default = "default_update_repo")]
     pub update_repo: String,
     #[serde(default = "default_true")]
     pub auto_check_updates: bool,
@@ -26,6 +26,13 @@ pub struct Settings {
 
 fn default_true() -> bool {
     true
+}
+
+/// Official release repo, so in-app updates work without setup.
+pub const DEFAULT_UPDATE_REPO: &str = "toucan432/SB-Reader";
+
+fn default_update_repo() -> String {
+    DEFAULT_UPDATE_REPO.to_string()
 }
 
 fn default_temp_unit() -> String {
@@ -53,7 +60,7 @@ impl Default for Settings {
             color_mode: default_color_mode(),
             accent_theme: default_theme(),
             projects_dir: default_projects_dir_string(),
-            update_repo: String::new(),
+            update_repo: default_update_repo(),
             auto_check_updates: true,
         }
     }
@@ -85,6 +92,11 @@ pub fn load_settings() -> Settings {
             s.projects_dir = default_projects_dir_string();
             let _ = save_settings(&s);
         }
+    }
+
+    // Older versions saved an empty repo; point those installs at the official one
+    if s.update_repo.trim().is_empty() {
+        s.update_repo = default_update_repo();
     }
 
     if s.temp_unit != "F" {

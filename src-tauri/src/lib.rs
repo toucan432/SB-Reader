@@ -617,6 +617,11 @@ fn do_refresh_devices(
     {
         let mut st = inner_arc.lock().unwrap();
         if st.detecting || st.scanning {
+            // This device change is being dropped. Forget the last-seen device
+            // list so the fallback poller sees a difference and refreshes once
+            // the scan finishes; otherwise a phone unplugged mid-scan stays
+            // shown as "Connected".
+            st.last_raw_devices = None;
             return;
         }
         st.detecting = true;
