@@ -804,7 +804,22 @@ fn begin_adb_startup(app: AppHandle, state: State<'_, AppState>) {
     {
         let mut st = state.inner.lock().unwrap();
         if st.tracker_started {
+            // The page was reloaded (F5 or a WebView restart): resend what it lost
+            let ov = st.last_parsed.as_ref().map(|(pn, p)| {
+                build_overview_payload(pn, p, &st.settings.temp_unit)
+            });
+            drop(st);
             emit_ui(&app, "bootStatus", vec![json!("Ready"), json!(true)]);
+            if let Some(ov_payload) = ov {
+                emit_ui(&app, "updateOverview", vec![ov_payload]);
+            }
+            do_refresh_devices(
+                app.clone(),
+                Arc::clone(&state.inner),
+                Arc::clone(&state.cancel_scan),
+                true,
+                None,
+            );
             return;
         }
         st.tracker_started = true;
