@@ -1257,7 +1257,10 @@
     border-radius: 4px;
     overflow: hidden;
   }
+  /* Absolute so the canvas never feeds its own drawn size back into the layout */
   .chart-wrap canvas {
+    position: absolute;
+    inset: 0;
     width: 100%;
     height: 100%;
     display: block;
