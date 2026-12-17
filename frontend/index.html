@@ -1067,6 +1067,31 @@
   }
   .seg-btn.active { background: var(--blue); color: #ffffff; font-weight: 600; }
 
+  /* Settings: General / Font Size views */
+  [hidden] { display: none !important; }
+  .set-head { justify-content: flex-start; gap: 14px; }
+  .set-tabs .seg-btn { padding: 4px 14px; font-size: 12px; }
+  .font-view { display: flex; flex-direction: column; gap: 9px; max-width: 860px; }
+  .font-card-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-bottom: 10px; }
+  .font-step { display: flex; align-items: center; gap: 6px; }
+  .font-step .btn { min-width: 38px; font-weight: 600; }
+  .font-now { min-width: 46px; text-align: center; font-weight: 700; color: var(--fg-title); font-variant-numeric: tabular-nums; }
+  .size-picks { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 6px; }
+  .size-pick, .font-pick {
+    display: flex; flex-direction: column; align-items: center; justify-content: flex-end; gap: 2px;
+    background: var(--bg-input); border: 1px solid var(--border); border-radius: 4px;
+    color: var(--fg-body); font-family: var(--font-ui); cursor: pointer; padding: 10px 6px 8px;
+  }
+  .size-pick:hover, .font-pick:hover { border-color: var(--fg-muted); }
+  .size-pick.active, .font-pick.active { border-color: var(--blue); background: color-mix(in srgb, var(--blue) 14%, var(--bg-input)); }
+  .size-pick .aa { font-weight: 600; color: var(--fg-title); line-height: 1.1; min-height: 30px; display: flex; align-items: flex-end; }
+  .size-pick b { font-size: 12px; color: var(--fg-title); }
+  .size-pick small, .font-pick small { font-size: 10.5px; color: var(--fg-muted); }
+  .font-picks { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 6px; margin-top: 10px; }
+  .font-pick { align-items: flex-start; padding: 9px 11px; }
+  .font-pick span { font-size: 14px; color: var(--fg-title); white-space: nowrap; }
+  .kbd { font-size: 10.5px; border: 1px solid var(--border); border-bottom-width: 2px; border-radius: 3px; padding: 0 4px; background: var(--bg-input); color: var(--fg-body); }
+
   .path-box {
     font-family: var(--font-mono);
     font-size: 11px;
@@ -1756,10 +1781,56 @@
 
     <!-- SETTINGS TAB -->
     <section id="page-settings" class="page">
-      <div class="page-head">
+      <div class="page-head set-head">
         <div class="page-title">Settings</div>
+        <div class="seg-group set-tabs" role="tablist" aria-label="Settings sections">
+          <button id="stGeneral" class="seg-btn active" role="tab" aria-selected="true" aria-controls="setGeneral" onclick="setSettingsView('general')">General</button>
+          <button id="stFont" class="seg-btn" role="tab" aria-selected="false" aria-controls="setFont" onclick="setSettingsView('font')">Font Size</button>
+        </div>
       </div>
-      <div class="settings-grid">
+
+      <div id="setFont" class="font-view" role="tabpanel" aria-labelledby="stFont" hidden>
+        <div class="card">
+          <div class="font-card-head">
+            <div><div class="tbl-title">Font Size</div><div class="set-desc">Scales text, buttons and charts on every tab. Applies right away.</div></div>
+            <div class="font-step">
+              <button class="btn" onclick="stepFontScale(-1)" title="Smaller (Ctrl + minus)">A&minus;</button>
+              <span id="fsNow" class="font-now">100%</span>
+              <button class="btn" onclick="stepFontScale(1)" title="Larger (Ctrl + plus)">A+</button>
+            </div>
+          </div>
+          <div class="size-picks" id="fontScaleGroup">
+            <button id="fs90" class="size-pick" onclick="saveSet('font_scale', 90)"><span class="aa" style="font-size:14px">Aa</span><b>90%</b><small>Small</small></button>
+            <button id="fs100" class="size-pick active" onclick="saveSet('font_scale', 100)"><span class="aa" style="font-size:17px">Aa</span><b>100%</b><small>Default</small></button>
+            <button id="fs110" class="size-pick" onclick="saveSet('font_scale', 110)"><span class="aa" style="font-size:20px">Aa</span><b>110%</b><small>Medium</small></button>
+            <button id="fs120" class="size-pick" onclick="saveSet('font_scale', 120)"><span class="aa" style="font-size:23px">Aa</span><b>120%</b><small>Large</small></button>
+            <button id="fs130" class="size-pick" onclick="saveSet('font_scale', 130)"><span class="aa" style="font-size:26px">Aa</span><b>130%</b><small>Extra large</small></button>
+          </div>
+          <div class="set-desc" style="margin-top:9px">Shortcuts: <span class="kbd">Ctrl</span> + <span class="kbd">+</span> larger, <span class="kbd">Ctrl</span> + <span class="kbd">&minus;</span> smaller, <span class="kbd">Ctrl</span> + <span class="kbd">0</span> default.</div>
+        </div>
+
+        <div class="card">
+          <div class="tbl-title">Font Style</div>
+          <div class="set-desc">Falls back to a Windows font if the one you pick is not installed.</div>
+          <div class="font-picks">
+            <button id="ffsegoe" class="font-pick" onclick="saveSet('font_family', 'segoe')"><span style="font-family:'Segoe UI Variable Text','Segoe UI',sans-serif">Segoe UI</span><small>Default</small></button>
+            <button id="ffinter" class="font-pick" onclick="saveSet('font_family', 'inter')"><span style="font-family:Inter,Arial,sans-serif">Inter / Arial</span><small>Sans</small></button>
+            <button id="ffcascadia" class="font-pick" onclick="saveSet('font_family', 'cascadia')"><span style="font-family:'Cascadia Mono',Consolas,monospace">Cascadia Mono</span><small>Mono</small></button>
+            <button id="ffconsolas" class="font-pick" onclick="saveSet('font_family', 'consolas')"><span style="font-family:Consolas,monospace">Consolas</span><small>Mono</small></button>
+            <button id="ffjetbrains" class="font-pick" onclick="saveSet('font_family', 'jetbrains')"><span style="font-family:'JetBrains Mono','Lucida Console',monospace">JetBrains Mono</span><small>Mono</small></button>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="tbl-title" style="margin-bottom:6px">Preview</div>
+          <div class="kv-row"><span class="kv-k">State of Health (SOH)</span><span class="kv-v">98% (Excellent)</span></div>
+          <div class="kv-row"><span class="kv-k">Charge Cycles</span><span class="kv-v">490.46</span></div>
+          <div class="kv-row"><span class="kv-k">Voltage / Current</span><span class="kv-v">4.283 V / +1450 mA</span></div>
+          <div class="kv-row"><span class="kv-k">Firmware</span><span class="kv-v">S936WVLSEDZL3</span></div>
+        </div>
+      </div>
+
+      <div class="settings-grid" id="setGeneral" role="tabpanel" aria-labelledby="stGeneral">
         <div class="card">
           <div class="tbl-title" style="padding-bottom:7px;border-bottom:1px solid var(--border);margin-bottom:4px">Behavior &amp; Display</div>
           <div class="set-row">
@@ -1785,24 +1856,8 @@
             </div>
           </div>
           <div class="set-row">
-            <div><div class="set-title">Font Size</div><div class="set-desc">Scale text and controls across the whole app</div></div>
-            <div class="seg-group" id="fontScaleGroup">
-              <button id="fs90" class="seg-btn" onclick="saveSet('font_scale', 90)" title="Small">90%</button>
-              <button id="fs100" class="seg-btn active" onclick="saveSet('font_scale', 100)" title="Default">100%</button>
-              <button id="fs110" class="seg-btn" onclick="saveSet('font_scale', 110)" title="Medium">110%</button>
-              <button id="fs120" class="seg-btn" onclick="saveSet('font_scale', 120)" title="Large">120%</button>
-              <button id="fs130" class="seg-btn" onclick="saveSet('font_scale', 130)" title="Extra Large">130%</button>
-            </div>
-          </div>
-          <div class="set-row">
-            <div><div class="set-title">Font Style</div><div class="set-desc">Interface font (falls back if not installed)</div></div>
-            <select id="setFontFamily" class="dev-select visible set-select" onchange="saveSet('font_family', this.value)">
-              <option value="segoe">Segoe UI (default)</option>
-              <option value="inter">Inter / Arial</option>
-              <option value="cascadia">Cascadia Mono</option>
-              <option value="consolas">Consolas</option>
-              <option value="jetbrains">JetBrains Mono</option>
-            </select>
+            <div><div class="set-title">Font Size and Style</div><div class="set-desc" id="fontSummary">100%, Segoe UI</div></div>
+            <button class="btn" onclick="setSettingsView('font')">Change</button>
           </div>
           <div class="set-row set-stack" style="gap:8px">
             <div><div class="set-title">Accent Theme</div><div class="set-desc">Active tab, buttons, and bar accent color</div></div>
@@ -2405,20 +2460,62 @@
   };
   const FONT_SCALES = [90, 100, 110, 120, 130];
 
+  const FONT_NAMES = { segoe: "Segoe UI", inter: "Inter / Arial", cascadia: "Cascadia Mono", consolas: "Consolas", jetbrains: "JetBrains Mono" };
+  let curFontScale = 100, curFontFamily = "segoe";
+
+  function updateFontSummary() {
+    const el = document.getElementById("fontSummary");
+    if (el) el.textContent = curFontScale + "%, " + FONT_NAMES[curFontFamily];
+    const now = document.getElementById("fsNow");
+    if (now) now.textContent = curFontScale + "%";
+  }
+
   function applyFontFamily(key) {
     const k = FONT_STACKS[key] ? key : "segoe";
+    curFontFamily = k;
     document.documentElement.style.setProperty("--font-ui", FONT_STACKS[k]);
-    const sel = document.getElementById("setFontFamily");
-    if (sel && sel.value !== k) sel.value = k;
+    Object.keys(FONT_STACKS).forEach(n => {
+      const b = document.getElementById("ff" + n);
+      if (b) { b.classList.toggle("active", n === k); b.setAttribute("aria-pressed", n === k); }
+    });
+    updateFontSummary();
     if (activeTab === "live" || activeTab === "performance") requestAnimationFrame(drawLiveCharts);
   }
 
   function markFontScale(pct) {
+    curFontScale = FONT_SCALES.includes(pct) ? pct : 100;
     FONT_SCALES.forEach(n => {
       const b = document.getElementById("fs" + n);
-      if (b) b.classList.toggle("active", n === pct);
+      if (b) { b.classList.toggle("active", n === curFontScale); b.setAttribute("aria-pressed", n === curFontScale); }
     });
+    updateFontSummary();
   }
+
+  // One step up or down the offered sizes (buttons and Ctrl +/-)
+  function stepFontScale(dir) {
+    const i = FONT_SCALES.indexOf(curFontScale);
+    const next = FONT_SCALES[Math.min(FONT_SCALES.length - 1, Math.max(0, (i < 0 ? 1 : i) + dir))];
+    if (next !== curFontScale) saveSet("font_scale", next);
+  }
+
+  function setSettingsView(view) {
+    const font = view === "font";
+    document.getElementById("setFont").hidden = !font;
+    document.getElementById("setGeneral").hidden = font;
+    [["stGeneral", !font], ["stFont", font]].forEach(([id, on]) => {
+      const b = document.getElementById(id);
+      b.classList.toggle("active", on);
+      b.setAttribute("aria-selected", on);
+    });
+    if (activeTab !== "settings") switchTab("settings");
+  }
+
+  document.addEventListener("keydown", e => {
+    if (!e.ctrlKey || e.altKey || e.metaKey) return;
+    if (e.key === "=" || e.key === "+") { e.preventDefault(); stepFontScale(1); }
+    else if (e.key === "-" || e.key === "_") { e.preventDefault(); stepFontScale(-1); }
+    else if (e.key === "0") { e.preventDefault(); if (curFontScale !== 100) saveSet("font_scale", 100); }
+  });
 
   // Charts are drawn on canvas, so they read the current font from CSS
   function chartFont(px) {
