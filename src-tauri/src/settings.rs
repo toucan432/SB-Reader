@@ -108,10 +108,17 @@ pub fn get_default_scans_dir() -> PathBuf {
     base.join("SB-Reader").join("Scans")
 }
 
+/// Parses settings.json; anything unreadable falls back to defaults.
+fn parse_settings(raw: &str) -> Settings {
+    // Editors and PowerShell may save with a UTF-8 BOM, which serde rejects
+    serde_json::from_str::<Settings>(raw.trim_start_matches('\u{feff}')).unwrap_or_default()
+}
+
 pub fn load_settings() -> Settings {
     let path = get_settings_path();
     let mut s = if let Ok(raw) = fs::read_to_string(&path) {
-        serde_json::from_str::<Settings>(&raw).unwrap_or_default()
+        parse_settings(&raw)
+
     } else {
         Settings::default()
     };
@@ -189,9 +196,18 @@ mod tests {
 
     #[test]
     fn corrupted_config_falls_back_to_defaults() {
-        let s = serde_json::from_str::<Settings>("{not json").unwrap_or_default();
+        let s = parse_settings("{not json");
         assert_eq!(s.font_scale, 100);
         assert_eq!(s.color_mode, "dark");
+        let s = parse_settings("");
+        assert_eq!(s.font_family, "segoe");
+    }
+
+    #[test]
+    fn config_with_bom_still_loads() {
+        let s = parse_settings("\u{feff}{\"temp_unit\": \"F\", \"font_scale\": 120}");
+        assert_eq!(s.temp_unit, "F");
+        assert_eq!(s.font_scale, 120);
     }
 
     #[test]
