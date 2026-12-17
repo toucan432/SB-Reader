@@ -12,3 +12,6 @@ rustup-init.exe
 
 # Original download
 *.zip
+
+# Local build output (build.ps1)
+dist/

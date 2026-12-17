@@ -57,13 +57,11 @@ jobs:
         with:
           workspaces: src-tauri -> target
 
+      # Prebuilt CLI from npm: seconds, instead of ~8 minutes for `cargo install tauri-cli`
       - name: Install Tauri CLI v2
         run: |
-          if (Get-Command cargo-tauri -ErrorAction SilentlyContinue) {
-            cargo tauri --version
-          } else {
-            cargo install tauri-cli --version "^2" --locked
-          }
+          npm install -g "@tauri-apps/cli@^2"
+          tauri --version
 
       - name: Stage bundled Android Platform-Tools (adb.exe)
         run: |
@@ -77,7 +75,7 @@ jobs:
           Get-ChildItem src-tauri/resources/platform-tools
 
       - name: Build Setup EXE (NSIS) and MSI
-        run: cargo tauri build --bundles nsis,msi
+        run: tauri build --bundles nsis,msi
 
       - name: Collect outputs
         run: |
