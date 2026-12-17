@@ -23,6 +23,35 @@ pub struct Settings {
     pub update_repo: String,
     #[serde(default = "default_true")]
     pub auto_check_updates: bool,
+    /// Interface scale in percent (text, controls and spacing together).
+    #[serde(default = "default_font_scale")]
+    pub font_scale: u32,
+    /// Key of the interface font; see FONT_FAMILIES.
+    #[serde(default = "default_font_family")]
+    pub font_family: String,
+}
+
+/// Interface scale steps offered in Settings (percent).
+pub const FONT_SCALES: [u32; 5] = [90, 100, 110, 120, 130];
+
+/// Interface font keys offered in Settings. The frontend maps each key to a
+/// CSS font stack that falls back to an installed font.
+pub const FONT_FAMILIES: [&str; 5] = ["segoe", "inter", "cascadia", "consolas", "jetbrains"];
+
+fn default_font_scale() -> u32 {
+    100
+}
+
+fn default_font_family() -> String {
+    "segoe".to_string()
+}
+
+/// Snap any stored value to the nearest offered step.
+pub fn clamp_font_scale(v: u32) -> u32 {
+    *FONT_SCALES
+        .iter()
+        .min_by_key(|s| (**s as i64 - v as i64).abs())
+        .unwrap_or(&100)
 }
 
 fn default_true() -> bool {
@@ -63,6 +92,8 @@ impl Default for Settings {
             projects_dir: default_projects_dir_string(),
             update_repo: default_update_repo(),
             auto_check_updates: true,
+            font_scale: default_font_scale(),
+            font_family: default_font_family(),
         }
     }
 }
@@ -108,6 +139,11 @@ pub fn load_settings() -> Settings {
         s.color_mode = "dark".to_string();
     }
 
+    s.font_scale = clamp_font_scale(s.font_scale);
+    if !FONT_FAMILIES.contains(&s.font_family.as_str()) {
+        s.font_family = default_font_family();
+    }
+
     let valid_themes = [
         "emerald", "teal", "cyan", "blue", "indigo", "purple", "fuchsia", "rose", "crimson",
         "orange", "amber", "slate",
@@ -126,4 +162,45 @@ pub fn save_settings(s: &Settings) -> Result<(), String> {
     }
     let data = serde_json::to_string_pretty(s).map_err(|e| e.to_string())?;
     fs::write(&path, data).map_err(|e| e.to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn font_scale_snaps_to_offered_steps() {
+        assert_eq!(clamp_font_scale(100), 100);
+        assert_eq!(clamp_font_scale(0), 90);
+        assert_eq!(clamp_font_scale(104), 100);
+        assert_eq!(clamp_font_scale(126), 130);
+        assert_eq!(clamp_font_scale(999), 130);
+    }
+
+    #[test]
+    fn old_config_without_font_fields_gets_defaults() {
+        let raw = r#"{"auto_scan":true,"temp_unit":"F","color_mode":"light","accent_theme":"rose"}"#;
+        let s: Settings = serde_json::from_str(raw).unwrap();
+        assert_eq!(s.font_scale, 100);
+        assert_eq!(s.font_family, "segoe");
+        assert_eq!(s.temp_unit, "F");
+        assert_eq!(s.update_repo, DEFAULT_UPDATE_REPO);
+    }
+
+    #[test]
+    fn corrupted_config_falls_back_to_defaults() {
+        let s = serde_json::from_str::<Settings>("{not json").unwrap_or_default();
+        assert_eq!(s.font_scale, 100);
+        assert_eq!(s.color_mode, "dark");
+    }
+
+    #[test]
+    fn font_settings_round_trip() {
+        let mut s = Settings::default();
+        s.font_scale = 120;
+        s.font_family = "consolas".into();
+        let back: Settings = serde_json::from_str(&serde_json::to_string(&s).unwrap()).unwrap();
+        assert_eq!(back.font_scale, 120);
+        assert_eq!(back.font_family, "consolas");
+    }
 }

@@ -166,6 +166,8 @@ fn settings_payload(s: &Settings, fast: bool) -> Value {
         "projects_dir": s.projects_dir,
         "update_repo": s.update_repo,
         "auto_check_updates": s.auto_check_updates,
+        "font_scale": s.font_scale,
+        "font_family": s.font_family,
         "app_version": APP_VERSION,
         "adb_path": adb_path,
     })
@@ -1164,6 +1166,18 @@ fn update_setting(app: AppHandle, state: State<'_, AppState>, key: String, value
                     st.settings.auto_check_updates = b;
                 }
             }
+            "font_scale" => {
+                if let Some(n) = value.as_u64() {
+                    st.settings.font_scale = settings::clamp_font_scale(n.min(1000) as u32);
+                }
+            }
+            "font_family" => {
+                if let Some(s) = value.as_str() {
+                    if settings::FONT_FAMILIES.contains(&s) {
+                        st.settings.font_family = s.to_string();
+                    }
+                }
+            }
             "projects_dir" => {
                 if let Some(s) = value.as_str() {
                     if !s.trim().is_empty() {
@@ -1186,6 +1200,9 @@ fn update_setting(app: AppHandle, state: State<'_, AppState>, key: String, value
 
     if key == "color_mode" {
         apply_window_theme(&app, &settings_snap.color_mode);
+    }
+    if key == "font_scale" {
+        apply_ui_scale(&app, settings_snap.font_scale);
     }
     emit_ui(&app, "applySettings", vec![settings_payload(&settings_snap, false)]);
     if let Some(ov_payload) = redraw_overview {
@@ -1623,15 +1640,27 @@ fn open_release_page(state: State<'_, AppState>) {
     }
 }
 
+/// Scale the whole interface (text, controls, spacing) like browser zoom.
+/// Charts stay sharp because the page sees a matching devicePixelRatio.
+fn apply_ui_scale(app: &AppHandle, percent: u32) {
+    if let Some(win) = app.get_webview_window("main") {
+        let _ = win.set_zoom(percent as f64 / 100.0);
+    }
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let app_state = AppState::new();
-    let initial_mode = app_state.inner.lock().unwrap().settings.color_mode.clone();
+    let (initial_mode, initial_scale) = {
+        let st = app_state.inner.lock().unwrap();
+        (st.settings.color_mode.clone(), st.settings.font_scale)
+    };
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .manage(app_state)
         .setup(move |app| {
             apply_window_theme(app.handle(), &initial_mode);
+            apply_ui_scale(app.handle(), initial_scale);
             if let Some(win) = app.get_webview_window("main") {
                 let _ = win.set_title(&format!("SB-Reader {}", APP_VERSION));
             }

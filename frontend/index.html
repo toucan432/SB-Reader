@@ -317,7 +317,12 @@
     display: flex;
     align-items: stretch;
     gap: 4px;
+    min-width: 0;
+    flex-shrink: 0.01;
+    overflow-x: auto;
+    scrollbar-width: none;
   }
+  .nav-tabs::-webkit-scrollbar { display: none; }
 
   .nav-tab {
     background: none;
@@ -328,6 +333,8 @@
     font-size: 13px;
     font-weight: 500;
     padding: 0 12px;
+    white-space: nowrap;
+    flex-shrink: 0;
     cursor: pointer;
     transition: color 0.12s ease, border-color 0.12s ease;
   }
@@ -343,7 +350,14 @@
     display: flex;
     align-items: center;
     gap: 10px;
+    min-width: 0;
+    flex-shrink: 100;
+    padding-left: 10px;
   }
+  .top-right > * { flex-shrink: 0; }
+  .top-right > .conn-badge { flex-shrink: 1; min-width: 30px; max-width: 300px; }
+  #connLbl { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+  .conn-dot { flex-shrink: 0; }
 
   .conn-badge {
     display: flex;
@@ -381,6 +395,7 @@
     font-family: var(--font-ui);
     font-size: 12px;
     font-weight: 500;
+    white-space: nowrap;
     cursor: pointer;
     transition: background 0.1s ease, border-color 0.1s ease, opacity 0.1s ease;
   }
@@ -541,6 +556,7 @@
     font-weight: 500;
   }
   .dev-select.visible { display: inline-block; }
+  .set-select { min-width: 190px; max-width: 240px; }
 
   /* Right Telemetry Readout Strip (Tweak C style) */
   .hero-metrics {
@@ -1169,10 +1185,9 @@
   .live-charts {
     display: grid;
     grid-template-columns: 1fr 1fr;
-    grid-template-rows: 1fr 1fr;
+    grid-template-rows: repeat(2, minmax(170px, 1fr));
     gap: 9px;
-    flex: 1;
-    min-height: 220px;
+    flex: 1 0 auto;
   }
   .chart-card {
     display: flex;
@@ -1756,6 +1771,26 @@
               <button id="modeLight" class="seg-btn" onclick="saveSet('color_mode', 'light')">Light</button>
             </div>
           </div>
+          <div class="set-row">
+            <div><div class="set-title">Font Size</div><div class="set-desc">Scale text and controls across the whole app</div></div>
+            <div class="seg-group" id="fontScaleGroup">
+              <button id="fs90" class="seg-btn" onclick="saveSet('font_scale', 90)" title="Small">90%</button>
+              <button id="fs100" class="seg-btn active" onclick="saveSet('font_scale', 100)" title="Default">100%</button>
+              <button id="fs110" class="seg-btn" onclick="saveSet('font_scale', 110)" title="Medium">110%</button>
+              <button id="fs120" class="seg-btn" onclick="saveSet('font_scale', 120)" title="Large">120%</button>
+              <button id="fs130" class="seg-btn" onclick="saveSet('font_scale', 130)" title="Extra Large">130%</button>
+            </div>
+          </div>
+          <div class="set-row">
+            <div><div class="set-title">Font Style</div><div class="set-desc">Interface font (falls back if not installed)</div></div>
+            <select id="setFontFamily" class="dev-select visible set-select" onchange="saveSet('font_family', this.value)">
+              <option value="segoe">Segoe UI (default)</option>
+              <option value="inter">Inter / Arial</option>
+              <option value="cascadia">Cascadia Mono</option>
+              <option value="consolas">Consolas</option>
+              <option value="jetbrains">JetBrains Mono / Lucida Console</option>
+            </select>
+          </div>
           <div class="set-row" style="flex-direction:column;align-items:stretch;gap:8px">
             <div><div class="set-title">Accent Theme</div><div class="set-desc">Active tab, buttons, and bar accent color</div></div>
             <div class="theme-swatches">
@@ -2112,7 +2147,7 @@
     const emptyCol = (_cs.getPropertyValue("--chart-empty") || "#8a8a8a").trim();
     ctx.strokeStyle = gridCol;
     ctx.lineWidth = 1;
-    ctx.font = "10px 'Segoe UI', sans-serif";
+    ctx.font = chartFont(10);
     ctx.fillStyle = lblCol;
     ctx.textAlign = "right";
     ctx.textBaseline = "middle";
@@ -2140,7 +2175,7 @@
       ctx.fillStyle = emptyCol;
       ctx.textAlign = "center";
       ctx.textBaseline = "middle";
-      ctx.font = "11px 'Segoe UI', sans-serif";
+      ctx.font = chartFont(11);
       ctx.fillText(liveActive ? "Collecting..." : "Click Start Live", padL + cw / 2, padT + ch / 2);
       ctx.restore();
       return;
@@ -2155,7 +2190,7 @@
     const nPts = vals.length;
     const stepX = cw / Math.max(1, nPts - 1);
     ctx.fillStyle = lblCol;
-    ctx.font = "10px 'Segoe UI', sans-serif";
+    ctx.font = chartFont(10);
     ctx.textBaseline = "top";
     const xTicks = [0, Math.floor((nPts - 1) / 3), Math.floor(((nPts - 1) * 2) / 3), nPts - 1];
     xTicks.forEach((idx, ti) => {
@@ -2329,7 +2364,40 @@
     pyCall("update_setting", "auto_scan", val);
   }
 
+  // Font Style choices. Each stack ends in fonts that ship with Windows 10 and 11.
+  const FONT_STACKS = {
+    segoe: '"Segoe UI Variable Text", "Segoe UI", -apple-system, BlinkMacSystemFont, sans-serif',
+    inter: 'Inter, Arial, "Segoe UI", sans-serif',
+    cascadia: '"Cascadia Mono", "Cascadia Code", Consolas, "Lucida Console", monospace',
+    consolas: 'Consolas, "Lucida Console", "Courier New", monospace',
+    jetbrains: '"JetBrains Mono", "Lucida Console", Consolas, monospace',
+  };
+  const FONT_SCALES = [90, 100, 110, 120, 130];
+
+  function applyFontFamily(key) {
+    const k = FONT_STACKS[key] ? key : "segoe";
+    document.documentElement.style.setProperty("--font-ui", FONT_STACKS[k]);
+    const sel = document.getElementById("setFontFamily");
+    if (sel && sel.value !== k) sel.value = k;
+    if (activeTab === "live" || activeTab === "performance") requestAnimationFrame(drawLiveCharts);
+  }
+
+  function markFontScale(pct) {
+    FONT_SCALES.forEach(n => {
+      const b = document.getElementById("fs" + n);
+      if (b) b.classList.toggle("active", n === pct);
+    });
+  }
+
+  // Charts are drawn on canvas, so they read the current font from CSS
+  function chartFont(px) {
+    const fam = getComputedStyle(document.documentElement).getPropertyValue("--font-ui").trim() || "'Segoe UI', sans-serif";
+    return px + "px " + fam;
+  }
+
   function saveSet(key, val) {
+    if (key === "font_family") applyFontFamily(val);
+    if (key === "font_scale") markFontScale(val);
     if (key === "auto_scan") { const c = document.getElementById("autoScanChk"); if (c) c.checked = !!val; }
     if (key === "color_mode") {
       const isLight = val === "light";
@@ -2419,6 +2487,8 @@
   }
 
   function applySettingsUI(s) {
+    applyFontFamily(s.font_family || "segoe");
+    markFontScale(s.font_scale || 100);
     { const c = document.getElementById("autoScanChk"); if (c) c.checked = !!s.auto_scan; }
     document.getElementById("setAutoScan").checked = !!s.auto_scan;
     document.getElementById("setAutoSwitch").checked = !!s.auto_switch_overview;
@@ -2681,7 +2751,7 @@
     setDevices(names, selected, connText, stateClass) {
       const dot = document.getElementById("connDot");
       dot.className = "conn-dot" + (stateClass ? " " + stateClass : "");
-      document.getElementById("connLbl").textContent = connText;
+      { const cl = document.getElementById("connLbl"); cl.textContent = connText; cl.title = connText; }
       const sel = document.getElementById("devSelect");
       const curOpts = Array.from(sel.options).map(o => o.value);
       const sameList = curOpts.length === names.length && curOpts.every((v, i) => v === names[i]);
