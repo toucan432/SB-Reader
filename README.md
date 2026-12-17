@@ -9,6 +9,10 @@
 </p>
 
 <p align="center">
+  <a href="https://toucan432.github.io/SB-Reader/"><b>Website</b></a> &middot; <a href="../../releases/latest"><b>Download</b></a>
+</p>
+
+<p align="center">
   <a href="../../releases/latest"><img src="https://img.shields.io/github/v/release/toucan432/SB-Reader?label=download&color=4f46e5" alt="Latest release"></a>
   <img src="https://img.shields.io/badge/Windows-10%20%7C%2011-0078d4" alt="Windows 10 and 11">
   <img src="https://img.shields.io/github/actions/workflow/status/toucan432/SB-Reader/build-windows.yml?branch=main&label=build" alt="Build status">

@@ -8,7 +8,10 @@ name: Build Windows installers
 on:
   push:
     branches: [main]
+    # Website and docs changes don't need an 8-minute app build.
+    paths-ignore: ['site/**', 'docs/**', '**.md', '.github/workflows/pages.yml']
   pull_request:
+    paths-ignore: ['site/**', 'docs/**', '**.md', '.github/workflows/pages.yml']
   workflow_dispatch:
 
 permissions:
