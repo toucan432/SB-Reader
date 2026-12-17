@@ -1,41 +1,99 @@
-# SB-Reader
+<p align="center">
+  <img src="docs/logo.png" width="96" alt="SB-Reader logo">
+</p>
 
-Fast ADB battery and device diagnostics for Samsung and Google Pixel phones (Rust + Tauri v2, Windows).
+<h1 align="center">SB-Reader</h1>
 
-## Download
+<p align="center">
+  Battery health and live power readings for Samsung Galaxy and Google Pixel phones, over USB or Wi-Fi.
+</p>
 
-Get the latest installer from [Releases](../../releases/latest):
+<p align="center">
+  <a href="../../releases/latest"><img src="https://img.shields.io/github/v/release/toucan432/SB-Reader?label=download&color=4f46e5" alt="Latest release"></a>
+  <img src="https://img.shields.io/badge/Windows-10%20%7C%2011-0078d4" alt="Windows 10 and 11">
+  <img src="https://img.shields.io/github/actions/workflow/status/toucan432/SB-Reader/build-windows.yml?branch=main&label=build" alt="Build status">
+</p>
 
-- `SB-Reader_<version>_x64-setup.exe` (recommended)
-- `SB-Reader_<version>_x64_en-US.msi` (enterprise / silent installs)
+<p align="center">
+  <img src="docs/screenshots/overview.png" width="860" alt="Overview tab with battery health, charge level, storage and phone details">
+</p>
 
-## How builds work
+Plug in a phone with USB debugging turned on and SB-Reader reads its battery health, charge cycles,
+capacity and first-use date in about a third of a second. Live power, current, voltage and temperature
+start graphing on their own as soon as the phone is connected. Nothing is installed on the phone, and
+nothing leaves your computer.
 
-Every push to `main` builds the app on GitHub Actions (`.github/workflows/build-windows.yml`):
+## What it reads
 
-1. Installs Rust and the Tauri v2 CLI.
-2. Downloads the official Android Platform-Tools and bundles `adb.exe`.
-3. Builds the NSIS Setup EXE and the WiX MSI.
-4. Publishes a Release tagged `v<version>` if that version has not been released yet.
+| | |
+|---|---|
+| **Battery** | State of health (SOH), charge cycles, current and design capacity, first-use date, charging status |
+| **Live** | Power (W), current (mA), voltage and temperature every 1, 2 or 5 seconds, with peaks and averages |
+| **Performance** | Phone CPU load and memory use, plus an estimate of time to full or time left |
+| **Phone** | Model and model code, firmware, Android version, security patch, RAM and storage |
 
-To release a new version, raise `version` in both `src-tauri/tauri.conf.json` and `src-tauri/Cargo.toml`, then push to `main`.
-Builds of a version that was already released can still be downloaded from the run's **Artifacts** on the Actions tab.
+Every scan is saved as a text report, and one CSV per project collects all your scans in a single sheet.
 
-In-app updates check this repo by default (**Settings > App Updates**).
+## Screenshots
 
-## Building locally
+<table>
+  <tr>
+    <td><img src="docs/screenshots/live.png" alt="Live tab with power, current, temperature and voltage graphs"></td>
+    <td><img src="docs/screenshots/performance.png" alt="Performance tab with CPU load and memory graphs"></td>
+  </tr>
+  <tr>
+    <td align="center"><sub>Live: power, current, temperature and voltage</sub></td>
+    <td align="center"><sub>Performance: CPU, memory and charge estimate</sub></td>
+  </tr>
+  <tr>
+    <td colspan="2"><img src="docs/screenshots/report.png" alt="Diagnostic report saved after a scan"></td>
+  </tr>
+  <tr>
+    <td colspan="2" align="center"><sub>The report saved after each scan</sub></td>
+  </tr>
+</table>
 
-Windows (needs Rust and the MSVC C++ build tools; the script tells you how to install anything missing):
+## Install
+
+1. Download **`SB-Reader_<version>_x64-setup.exe`** from the [latest release](../../releases/latest).
+   Use the `.msi` instead if you deploy to many PCs or need a silent install (`msiexec /i SB-Reader_<version>_x64_en-US.msi /qn`).
+2. Run it. ADB comes bundled, so there's nothing else to install.
+3. On the phone, turn on **Developer options > USB debugging**, plug it in and tap **Allow** when it asks.
+
+SB-Reader checks this repository for new versions and can update itself (**Settings > App Updates**).
+
+### Wireless
+
+On Android 11 and later you can skip the cable. Open the **Wireless ADB** tab and scan the QR code from
+**Developer options > Wireless debugging > Pair device with QR code**, or type the pairing code and port.
+
+## Supported phones
+
+Samsung Galaxy phones and Google Pixel phones get full battery health and cycle data.
+Other Android phones connect and show live readings, but the battery health fields depend on what the
+manufacturer exposes.
+
+## Building from source
+
+You need Rust and the Visual Studio C++ build tools. The script tells you how to install anything missing.
 
 ```powershell
 .\build.ps1                # Setup EXE + MSI into .\dist
 .\build.ps1 -Bundles msi   # MSI only
-.\build.ps1 -RefreshAdb    # re-download the latest adb first
+.\build.ps1 -RefreshAdb    # download the latest adb first
 ```
 
-It checks that both version numbers match, stages `adb`, runs the tests, does a fully optimized
-release build (fat LTO, one codegen unit, stripped), and prints each installer's size and SHA-256.
+It checks that the version numbers match, bundles `adb`, runs the tests, makes an optimized release
+build and prints each installer's size and SHA-256. For a dev run with hot reload:
+`cd src-tauri; cargo tauri dev`. On Linux, run `./build_linux.sh`.
 
-For a quick dev run with hot reload: `cd src-tauri; cargo tauri dev`.
+### Releases
 
-Linux: run `./build_linux.sh`.
+Every push to `main` is built on GitHub Actions. When the version in `src-tauri/tauri.conf.json` and
+`src-tauri/Cargo.toml` hasn't been released yet, the build is published as release `v<version>` with
+both installers attached.
+
+## License
+
+See [LICENSE.txt](LICENSE.txt). Windows installers include Google's Android Platform-Tools (`adb`),
+which is under the Apache License 2.0.

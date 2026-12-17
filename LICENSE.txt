@@ -1,6 +1,6 @@
 SB-READER SOFTWARE LICENSE AGREEMENT
 
-Version 5.5 | Copyright (c) 2026 SB-Reader Tools
+Copyright (c) 2026 SB-Reader Tools
 
 1. Grant of License
 

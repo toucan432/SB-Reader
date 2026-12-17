@@ -1632,6 +1632,9 @@ pub fn run() {
         .manage(app_state)
         .setup(move |app| {
             apply_window_theme(app.handle(), &initial_mode);
+            if let Some(win) = app.get_webview_window("main") {
+                let _ = win.set_title(&format!("SB-Reader {}", APP_VERSION));
+            }
             Ok(())
         })
         .on_window_event(|window, event| {
@@ -1672,5 +1675,5 @@ pub fn run() {
             open_release_page,
         ])
         .run(tauri::generate_context!())
-        .expect("error while running SB-Reader v5.5");
+        .expect("error while running SB-Reader");
 }

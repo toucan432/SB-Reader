@@ -1350,6 +1350,7 @@
     opacity: 0;
     pointer-events: none;
   }
+  .boot-overlay.hidden .boot-spinner { animation: none; }
   .boot-spinner {
     width: 26px;
     height: 26px;
@@ -1802,7 +1803,7 @@
           </div>
           <div class="set-row" style="flex-direction:column;align-items:stretch;gap:7px">
             <div style="display:flex;justify-content:space-between;align-items:center;gap:8px">
-              <div><div class="set-title">App Updates (<span id="setAppVer">v5.5</span>)</div><div class="set-desc">Check GitHub Releases and install updates automatically</div></div>
+              <div><div class="set-title">App Updates (<span id="setAppVer"></span>)</div><div class="set-desc">Check GitHub Releases and install updates automatically</div></div>
               <div class="btn-group">
                 <button id="updCheckBtn" class="btn" onclick="doCheckUpdates()">Check Now</button>
                 <button id="updInstallBtn" class="btn btn-primary" style="display:none" onclick="doInstallUpdate()">Download &amp; Install</button>
@@ -1815,7 +1816,7 @@
                 Auto-check
               </label>
             </div>
-            <div id="updStatus" class="upd-status">Enter your GitHub repo (owner/repo) to enable automatic updates.</div>
+            <div id="updStatus" class="upd-status">Updates come from this GitHub repo (owner/repo).</div>
           </div>
         </div>
       </div>
@@ -2474,6 +2475,9 @@
     const ov = document.getElementById("bootOverlay");
     if (ov && !ov.classList.contains("hidden")) {
       ov.classList.add("hidden");
+      // Remove it once faded: an opacity-0 overlay keeps its spinner animating,
+      // which made the WebView repaint nonstop (~1.5% CPU while idle).
+      setTimeout(() => { ov.style.display = "none"; }, 260);
     }
   }
 
