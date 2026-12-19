@@ -1,0 +1,166 @@
+# SB-Reader 5.7.1 bug report
+
+Tested 2026-12-18 at commit ceb4435 on Windows 11, with a Galaxy S25+ (read only) and with simulated phones.
+Most tests ran in a scratch build of the same source. It had a few test hooks: a separate data folder, a separate ADB port, and a fixed PDF path in place of the Windows save dialog. "Simulated" below means a fake ADB server supplied the phone.
+No app code was changed. Line numbers are for ceb4435; backend files are in `src-tauri/src`, and "index.html" is `frontend/index.html`.
+
+## A. Confirmed bugs, worst first
+
+### 1. "Health not available" is shown as 1%, REPLACE
+- **What happens:** when a Samsung phone reports health as -1 (not available), the app and the PDF say 1%, REPLACE. Cycles of -1 show as 0.01. A level or charge counter of -1 shows as 1.
+- **Steps (simulated):** connect a phone whose `mSavedBatteryAsoc` is -1.
+- **Should:** show N/A.
+- **How bad:** critical. A customer could be sold a battery they do not need.
+- **Cause:** `first_uint` drops the minus sign, parser.rs:198, used at 289, 329, 339-355.
+- **Fix:** read signed numbers and treat negatives as missing.
+- Screenshot: `bug-report-images/health-minus-1.png`
+
+### 2. The previous phone's results stay on screen for the next phone
+- **What happens:** after phone A is unplugged and B is plugged in, A's results stay, with Save PDF enabled, while B is waiting for approval, scanning or failed. One run showed "Pixel 8" results beside "Samsung Galaxy S25 Connected", because a phone already auto-scanned is not scanned again after it is re-approved.
+- **Steps (simulated):** scan A, unplug it, plug in B without approving USB debugging, look at Overview.
+- **Should:** clear the results, or mark them clearly as the earlier phone, and scan again after approval.
+- **How bad:** critical. A report can go to the wrong customer.
+- **Cause:** index.html:3003-3026, 3057; lib.rs:728-744.
+- **Fix:** tie the shown result to the selected phone and disable Save PDF when they differ.
+- Screenshots: `old-results-new-phone.png`, `unapproved-phone-connected.png`
+
+### 3. A failed or interrupted scan counts as a success and replaces a good saved report
+- **What happens:** if the cable drops, the phone returns nothing or the read times out, the app saves an N/A report, adds a CSV row, and overwrites that phone's earlier good TXT.
+- **Steps (simulated):** scan normally, then scan again with the connection dropping partway.
+- **Should:** say the scan failed and keep the old file.
+- **How bad:** high, records are lost.
+- **Cause:** adb.rs:110-130, 554-577; lib.rs:451-456.
+- **Fix:** check for an end marker and the key battery fields before saving.
+
+### 4. Two phones of the same model overwrite each other's TXT
+- **What happens:** with the same or no label, the second phone's TXT replaces the first, which also vanishes from the Master Log TXT. The CSV keeps both.
+- **Steps (simulated):** scan two phones of one model with no label.
+- **Should:** one file per phone.
+- **How bad:** high.
+- **Cause:** the file name has only label and model, lib.rs:435-456.
+- **Fix:** add the date and time, or part of the serial.
+
+### 5. The label carries over to the next customer, and auto-scan ignores it
+- **What happens:** "Anna ticket 12" typed for phone A prints on phone B's PDF. Auto-scan files are saved under "Default" whatever is typed.
+- **Steps (simulated):** type a label, swap phones, save the PDF.
+- **Should:** clear the label when the phone changes, and use it when it is typed.
+- **How bad:** high. It puts one customer's name on another's report.
+- **Cause:** index.html:3027, 2671; lib.rs:795.
+- **Fix:** keep the label per phone and pass it to auto-scan.
+
+### 6. Status and error messages are never shown
+- **What happens:** messages such as "Scanning...", "Error: No ADB device found..." and "No CSV scans saved yet." go to a screen element that does not exist. The progress bar and Cancel never appear, and Cancel would do nothing. A stuck scan showed nothing for about 12 seconds.
+- **Steps:** with no phone, start a scan from Settings. Nothing appears there (the Log does show the failure).
+- **Should:** show a visible message on every screen.
+- **How bad:** high. It also hides bugs 8 to 10.
+- **Cause:** no `id="statusText"` element, used at index.html:2055, 2116, 2809, 2988; `setProgress(true)` is never called; the `cancel_scan` flag is never read.
+- **Fix:** add a status line, and connect or remove Cancel.
+
+### 7. One bad settings value resets every setting
+- **What happens:** one value of the wrong type (`"font_scale":"120"`), or a cut-off file, silently gives defaults: shop name blank, output folder changed. With the wrong-type value, the next settings change then overwrote the file, so the old values were gone for good.
+- **Steps (scratch copy):** put that value in settings.json, start the app, change any setting.
+- **Should:** keep the good values, keep a copy of the bad file, and tell the user.
+- **How bad:** medium to high but uncommon. Reports would go to a different folder with no shop name.
+- **Cause:** settings.rs reads the file all or nothing (exact line not pinned down).
+- **Fix:** read each field separately and save a `.bak` first.
+
+### 8. Live stops for good after a short hiccup
+- **What happens:** after about 3 failed reads (5 seconds), Live stops while the app still says Connected. The old numbers stay and the message is invisible.
+- **Steps (simulated):** start Live and pause replies for 5 seconds.
+- **Should:** retry, and grey out old values.
+- **How bad:** medium to high.
+- **Cause:** index.html:2083-2085.
+- **Fix:** keep retrying while the phone is connected.
+
+### 9. A scan is lost from the CSV if the file is locked
+- **What happens:** while another program holds the CSV locked (as Excel does), the new row is dropped with no warning.
+- **Steps:** lock the master CSV, then scan. The row count stayed at 17.
+- **Should:** warn, and add the row later.
+- **How bad:** medium to high.
+- **Cause:** the error is ignored, lib.rs:576.
+- **Fix:** queue and retry, with a visible warning.
+
+### 10. Nothing obvious when the output folder cannot be written
+- **What happens:** only a "[Not saved]" line in Log, broken in two at the drive letter's colon. Overview shows nothing.
+- **Steps:** set the output folder to a missing drive and scan.
+- **Should:** a clear warning on Overview.
+- **How bad:** medium.
+- **Cause:** lib.rs:460, index.html:2704.
+
+### 11. Large font sizes hide rows
+- **What happens:** bottom rows of the Battery and Phone cards are cut off with no scrolling. At the default 1040x620 window, 120% hides Charging Status and 130% also hides Temperature. At 880x560, 110% hides 1 row, 120% hides 3 and 130% hides 5.
+- **Steps:** set font size to 130% at the default window size.
+- **Should:** the page should scroll.
+- **How bad:** medium.
+- **Cause:** `overflow:hidden` and `min-height:0`, index.html:672-689.
+- Screenshot: `font-130-hidden-rows.png`
+
+### 12. Bug report ZIP problems
+- **What happens:** one unusual byte discards everything after it, and the result is saved as N/A. First-use date is never read from a ZIP. An unrelated or empty .txt is accepted as a scan of the connected phone. UTF-16 text gives "stream did not contain valid UTF-8".
+- **Steps:** use Local ZIP with such files.
+- **Should:** tolerate bad bytes and reject files with no battery data in plain words.
+- **How bad:** medium.
+- **Cause:** parser.rs:757, 758-771.
+- **Fix:** decode loosely and require battery fields.
+
+### 13. "Full Bugreport" only runs the normal quick scan
+- **Steps:** press it on the Log tab. It finished in 310 ms, marked "Fast ADB".
+- **How bad:** medium, the button is misleading.
+- **Cause:** the scan type is ignored, lib.rs:1070.
+- **Fix:** make it work or remove it.
+
+### 14. An unapproved phone shows a green "Connected"
+- **Steps (simulated):** choose "ADB Device [Tap Allow USB Debugging]" in the phone list.
+- **Should:** stay amber and say to tap Allow.
+- **How bad:** medium.
+- **Cause:** lib.rs:1015-1024.
+
+### 15. Missing or broken ADB gives poor advice
+- **What happens:** if adb.exe is missing (for example removed by antivirus), the startup screen just says "No phone". After a scan, Log says "ADB not found", but the tip says to unlock the phone. If adb.exe is present but broken, the app says to enable USB debugging.
+- **Steps (scratch copy):** run without adb.exe, then with a wrong program named adb.exe.
+- **Should:** say part of SB-Reader is missing or blocked, and to reinstall or check antivirus.
+- **How bad:** medium.
+- **Cause:** adb.rs:258-259, 289-292, 513-514.
+
+### 16. Smaller confirmed problems
+- **RAM reads low:** the 12 GB S25+ shows 11 GB; a simulated 16 GB phone shows 15 GB. parser.rs:253.
+- **Capacity figures disagree:** Current Capacity stays at the scan value while the bar updates. In the live run the estimated total moved between 4796 and 4873 mAh with no hint it is an estimate.
+- **"Li-ion" disappears** from Temperature / Tech once Live updates. index.html:2910.
+- **Temperature unit:** changed while Live is stopped, the Live tile stays in C while other places show F. index.html:2747-2748.
+- **Low contrast in light mode:** green health text 2.0 to 2.3:1, live Power and Current 2.28:1, amber pill 1.92:1 (the usual minimum is 4.5:1).
+- **Monospace font at 130% in the smallest window** pushes Refresh and the connection badge off the edge.
+- **Log's Save PDF is enabled on the first-launch welcome screen** although there is nothing to save. index.html:2697.
+- **F5 empties the Log** while Overview keeps its results.
+- **A very long label plus shop name** (all W) pushes the PDF footer to a second page.
+- **Odd values:** dates such as 99999999 show as "9999-99-99"; battery `scale` is ignored, so 500 of 1000 shows 100%; dock power shows as "Battery".
+- **Possible crash:** the parser panicked in a test on odd non-English model or date text (parser.rs:156, models.rs:161). The release build is set to close on a panic. Unlikely in practice.
+
+## B. Suspicions, not proven
+- The S25+ also reports a second health figure of 94 (`mSavedBatteryBsoh`); the app shows 98. Which is better for customers is unknown.
+- The app shows SM-S936U while the phone's own model property is SM-S936W (parser.rs:423).
+- Some non-Samsung currents may be off by 1000 times (parser.rs:123).
+- Health is hidden if capacity is over 105% of design, and 16 GB of storage shows as 32 GB.
+- The 560 minimum height may not fit a 1366x768 screen at 150% scaling.
+
+## C. Matters of taste
+- The app jumps to Overview when a scan starts, not when it finishes.
+- "Screen" shows only a model code.
+- Settings has a lot of empty space when maximized.
+
+## D. What worked
+- Level, voltage, current, health, cycles, patch and Android version matched raw ADB on the S25+.
+- Live run: about the first 5 minutes of a planned 10 were reviewed. In the samples looked at, level, voltage, temperature and charge matched raw ADB (current varies between reads), with no steady memory growth.
+- A phone on USB and Wi-Fi at once is listed once. Identical phones are numbered.
+- PDFs were correct with normal text, a 60-character shop name, HTML, emoji, Korean and Arabic.
+- Saving a PDF to a protected, missing, read-only or in-use target gave an error, kept the old file and left no temporary file.
+- A simulated unplug during a PDF save, 15 rapid Save PDF clicks, 40 Live toggles and 30 Scan clicks were all safe.
+- Layout is fine at 100% font size in the sizes tried. Ctrl plus, minus and 0 work. Wireless address checks are clear.
+- The 35 existing unit tests pass. No JavaScript errors were seen.
+
+## E. Not tested
+- **Installed app:** the real Save PDF window (default name, Cancel, overwrite prompt, error wording). Control of the installed app was no longer granted when this was tried.
+- **Real phone, hands on:** locked, screen off, unplugged during a scan or PDF save, replugged, approval revoked. Unplugging and approval were only simulated.
+- Copy, Projects, Open CSV, Open PDF guide, scan history selection and Change folder.
+- Read-only settings file, Windows display scaling, and PDFs with realistic long names.
+- The rest of the 10-minute live run.
+- QR pairing from start to finish, Restart ADB, Disconnect All, the updater and the installer.
