@@ -101,6 +101,11 @@ Every push to `main` is built on GitHub Actions. When the version in `src-tauri/
 `src-tauri/Cargo.toml` hasn't been released yet, the build is published as release `v<version>` with
 both installers attached.
 
+## Code signing policy
+
+Releases up to v5.6.0 are not code-signed. Signing through the SignPath Foundation is being set up.
+The [code signing policy](CODE_SIGNING_POLICY.md) covers what gets signed, who approves it, and privacy.
+
 ## License
 
 [MIT](LICENSE). Windows installers include Google's Android Platform-Tools (`adb`),

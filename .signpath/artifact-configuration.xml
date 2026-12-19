@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  SignPath artifact configuration for SB-Reader.
+  Paste this into the SignPath project (Artifact configurations). SignPath does not read
+  it from the repo: this copy is kept here so that changes to it are tracked.
+
+  The root is a ZIP because actions/upload-artifact zips the two installers.
+  adb.exe and its DLLs are Google's files, so they are deliberately not signed.
+-->
+<artifact-configuration xmlns="http://signpath.io/artifact-configuration/v1">
+  <parameters>
+    <parameter name="version" required="true" />
+  </parameters>
+  <zip-file>
+    <msi-file path="SB-Reader_${version}_x64_en-US.msi" subject="SB-Reader">
+      <pe-file path="PFiles/SB-Reader/sb-reader.exe" product-name="SB-Reader" product-version="${version}">
+        <authenticode-sign description="SB-Reader" />
+      </pe-file>
+      <authenticode-sign description="SB-Reader" />
+    </msi-file>
+    <pe-file path="SB-Reader_${version}_x64-setup.exe" product-name="SB-Reader" product-version="${version}">
+      <authenticode-sign description="SB-Reader" />
+    </pe-file>
+  </zip-file>
+</artifact-configuration>

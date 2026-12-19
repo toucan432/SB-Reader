@@ -4,6 +4,13 @@ name: Build Windows installers
 # On a push to main, a GitHub Release named after the app version
 # (for example v5.5.0) is published with the Setup EXE and the MSI,
 # unless a release for that version already exists.
+#
+# Code signing (see CODE_SIGNING_POLICY.md) is off until these are set under
+# Settings > Secrets and variables > Actions:
+#   Variable SIGNPATH_ORGANIZATION_ID   the organization ID from SignPath
+#   Secret   SIGNPATH_API_TOKEN         token of a SignPath user who may submit
+# Once on, a new release waits for manual approval in SignPath and is only
+# published with valid signatures.
 
 on:
   push:
@@ -16,10 +23,12 @@ on:
 
 permissions:
   contents: write
+  actions: read # SignPath reads the build details and the uploaded artifact
 
 concurrency:
   group: build-${{ github.ref }}
-  cancel-in-progress: true
+  # On main, a later push must not cancel a release that is waiting for approval.
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 jobs:
   windows:
@@ -90,12 +99,14 @@ jobs:
           Get-ChildItem dist
 
       - uses: actions/upload-artifact@v4
+        id: upload
         with:
           name: SB-Reader-${{ steps.ver.outputs.version }}-windows
           path: dist/*
           if-no-files-found: error
 
-      - name: Publish GitHub Release
+      - name: Check whether this version is already released
+        id: rel
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         env:
           GH_TOKEN: ${{ github.token }}
@@ -106,8 +117,51 @@ jobs:
           gh release view $tag *> $null
           if ($LASTEXITCODE -eq 0) {
             Write-Host "Release $tag already exists, so it was left unchanged. Raise the version in tauri.conf.json and Cargo.toml to publish a new release. This build is still downloadable from the run's Artifacts."
-            exit 0
+            "publish=false" >> $env:GITHUB_OUTPUT
+          } else {
+            "publish=true" >> $env:GITHUB_OUTPUT
           }
+          exit 0
+
+      # Pinned to a commit (v3.3) because this action receives the signing token.
+      - name: Sign with SignPath (waits for approval)
+        id: sign
+        if: steps.rel.outputs.publish == 'true' && vars.SIGNPATH_ORGANIZATION_ID != ''
+        uses: signpath/github-action-submit-signing-request@f6fab66967157cd0cb21458b70a4dcf0d0c273eb
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: SB-Reader
+          signing-policy-slug: release-signing
+          github-artifact-id: ${{ steps.upload.outputs.artifact-id }}
+          parameters: |
+            version: "${{ steps.ver.outputs.version }}"
+          wait-for-completion: true
+          wait-for-completion-timeout-in-seconds: 18000 # 5 hours to approve
+          output-artifact-directory: signed
+
+      - name: Check the signatures
+        if: steps.sign.outcome == 'success'
+        run: |
+          foreach ($f in Get-ChildItem dist) {
+            $sig = Get-AuthenticodeSignature "signed/$($f.Name)"
+            Write-Host "$($f.Name): $($sig.Status) $($sig.SignerCertificate.Subject)"
+            if ($sig.Status -ne 'Valid') {
+              Write-Error "$($f.Name) has no valid signature, so nothing was published."
+              exit 1
+            }
+            Copy-Item "signed/$($f.Name)" dist/ -Force
+          }
+
+      - name: Publish GitHub Release
+        if: steps.rel.outputs.publish == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          VERSION: ${{ steps.ver.outputs.version }}
+          SIGNED: ${{ steps.sign.outcome == 'success' }}
+        run: |
+          $tag = "v$env:VERSION"
           $files = Get-ChildItem dist
           $subject = git log -1 --format=%s
           $body = (git log -1 --format=%b).Trim()
@@ -120,6 +174,15 @@ jobs:
             "- **MSI**: for silent or managed installs (``msiexec /i <file> /qn``).",
             "",
             "Already installed? SB-Reader finds this update by itself (Settings > App Updates).",
+            ""
+          )
+          $policy = "[Code signing policy](https://github.com/$env:GH_REPO/blob/main/CODE_SIGNING_POLICY.md)"
+          if ($env:SIGNED -eq 'true') {
+            $notes += "${policy}: free code signing provided by [SignPath.io](https://signpath.io), certificate by [SignPath Foundation](https://signpath.org)."
+          } else {
+            $notes += "${policy}: this release is not code-signed."
+          }
+          $notes += @(
             "",
             "<details><summary>SHA-256 checksums</summary>",
             "",
