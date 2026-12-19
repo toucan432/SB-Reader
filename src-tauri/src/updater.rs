@@ -167,6 +167,10 @@ pub fn check_github_release(repo_input: &str, current_version: &str) -> Result<U
     })
 }
 
+/// Setup flags for an in-app update: progress window only, keep the existing
+/// install in place, reopen SB-Reader when done.
+const SETUP_UPDATE_ARGS: [&str; 3] = ["/P", "/UPDATE", "/R"];
+
 pub fn download_and_launch_installer(download_url: &str, asset_name: &str) -> Result<String, String> {
     if !download_url.starts_with("https://") {
         return Err("Update URL must use HTTPS.".to_string());
@@ -201,6 +205,7 @@ pub fn download_and_launch_installer(download_url: &str, asset_name: &str) -> Re
                 .map_err(|e| format!("Could not launch MSI installer: {}", e))?;
         } else {
             Command::new(&dest)
+                .args(SETUP_UPDATE_ARGS)
                 .spawn()
                 .map_err(|e| format!("Could not launch installer: {}", e))?;
         }
@@ -209,4 +214,23 @@ pub fn download_and_launch_installer(download_url: &str, asset_name: &str) -> Re
     }
 
     Ok(dest_str)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    // The setup EXE installs per user without an administrator prompt; the MSI
+    // needs one, so it must never win when both are attached.
+    #[cfg(windows)]
+    #[test]
+    fn updates_use_the_setup_exe() {
+        let asset = |n: &str| json!({ "name": n, "browser_download_url": format!("https://x/{n}") });
+        let assets = [
+            asset("SB-Reader_9.0.0_x64_en-US.msi"),
+            asset("SB-Reader_9.0.0_x64-setup.exe"),
+        ];
+        assert_eq!(pick_best_asset(&assets).0, "SB-Reader_9.0.0_x64-setup.exe");
+    }
 }

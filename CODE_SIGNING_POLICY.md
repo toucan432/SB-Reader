@@ -1,6 +1,6 @@
 # Code signing policy
 
-**Status:** signing is being set up. Releases up to and including v5.7.0 are not code-signed.
+**Status:** signing is being set up. Releases up to and including v5.7.1 are not code-signed.
 Each release that is signed says so in its release notes.
 
 Signed releases use: Free code signing provided by [SignPath.io](https://signpath.io),

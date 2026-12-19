@@ -63,8 +63,9 @@ shop name in **Settings > General** to show it at the top. The PDF leaves out th
 
 ## Install
 
-1. Download **`SB-Reader_<version>_x64_en-US.msi`** from the [latest release](../../releases/latest).
-   A `-setup.exe` installer is there too if you prefer it. For a silent install: `msiexec /i SB-Reader_<version>_x64_en-US.msi /qn`.
+1. Download **`SB-Reader_<version>_x64-setup.exe`** from the [latest release](../../releases/latest).
+   It installs for your Windows account only, so installing and updating need no administrator approval.
+   To install for every user of a PC, use the `.msi` instead (silent: `msiexec /i SB-Reader_<version>_x64_en-US.msi /qn`).
 2. Run it. ADB comes bundled. The installer isn't code-signed yet, so SmartScreen may warn about an
    unknown publisher: click **More info > Run anyway**. Each release lists SHA-256 checksums to check
    the file with `Get-FileHash`.
@@ -106,7 +107,7 @@ both installers attached.
 
 ## Code signing policy
 
-Releases up to v5.7.0 are not code-signed. Signing through the SignPath Foundation is being set up.
+Releases up to v5.7.1 are not code-signed. Signing through the SignPath Foundation is being set up.
 The [code signing policy](CODE_SIGNING_POLICY.md) covers what gets signed, who approves it, and privacy.
 
 ## License
