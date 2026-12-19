@@ -61,11 +61,35 @@
   footer { margin-top: 30px; padding: 18px 0 40px; border-top: 1px solid var(--rule); color: var(--soft); font-size: 14.5px; }
 
   @media (max-width: 760px) {
-    body { padding: 0 16px; }
-    .name { flex-basis: 100%; }
-    h1 { margin-top: 18px; font-size: 26px; }
-    section { display: block; }
-    h2 { margin-bottom: 10px; }
+    @media (prefers-reduced-motion: no-preference) { html { scroll-behavior: smooth; } }
+    html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
+    body { padding: 0 20px; font-size: 17px; line-height: 1.6; }
+    p, ol, ul, dl, table { margin-bottom: 18px; }
+    p, li, dd, figcaption { text-wrap: pretty; }
+
+    /* Links you tap on their own get a 44px target */
+    header { gap: 0 24px; padding: 14px 0 4px; }
+    .name { flex-basis: 100%; padding: 4px 0; }
+    header > a { padding: 9px 0; }
+
+    h1 { margin: 22px 0 14px; font-size: 27px; line-height: 1.25; text-wrap: balance; }
+    .get { display: block; margin: 24px 0 28px; }
+    .get a.main { display: block; padding: 13px 18px; text-align: center; }
+    .get > span { display: block; margin-top: 12px; }
+    .get span, figcaption, thead th, footer { font-size: 15px; }
+    #ver, .nb { white-space: nowrap; }
+    #notes, .full { display: table; padding: 10px 0; }
+
+    section { display: block; margin-top: 36px; padding-top: 30px; }
+    section > div > :last-child { margin-bottom: 0; }
+    h2 { margin-bottom: 12px; font-size: 22px; }
+    figure { margin: 24px 0; max-width: 440px; }
+    figcaption { margin-top: 10px; }
+    li { margin-bottom: 14px; }
+    td, th { padding: 6px 36px 6px 0; }
+    dd { margin: 4px 0 24px; }
+    code { font-size: 15px; white-space: nowrap; }
+    footer { margin-top: 36px; padding: 22px 0 48px; line-height: 2; }
   }
 </style>
 </head>
@@ -90,7 +114,7 @@
     </div>
     <figure>
       <a href="img/overview.png"><picture>
-        <source media="(max-width: 760px)" srcset="img/overview-m.png" width="687" height="439">
+        <source media="(max-width: 760px)" srcset="img/overview-phone.png" width="1116" height="1008">
         <img src="img/overview.png" width="1422" height="754" fetchpriority="high" alt="The Overview tab with a Galaxy S25+ connected: 98% battery health, 490.46 charge cycles, 4815 mAh, 4.294 V and 25.0 degrees">
       </picture></a>
       <figcaption>A Galaxy S25+ after 490 charge cycles.</figcaption>
@@ -100,7 +124,7 @@
   <section id="features">
     <h2>Battery health</h2>
     <div>
-      <p>The health and cycle numbers come from the phone's own battery records. SB-Reader then gives the battery a grade:</p>
+      <p>The health and cycle numbers come from the phone's own battery records. <span class="nb">SB-Reader</span> then gives the battery a grade:</p>
       <table>
         <thead><tr><th scope="col">Health</th><th scope="col">Grade</th></tr></thead>
         <tbody>
@@ -118,8 +142,11 @@
     <div>
       <p>The Live tab graphs watts, milliamps, volts and battery temperature every 1, 2 or 5 seconds. Swap the cable or the charger while you watch. If the numbers stay low with ones you know are good, look at the port.</p>
       <figure>
-        <a href="img/live.png"><img src="img/live-m.png" width="687" height="563" loading="lazy" alt="Live tab with charge and power readings above graphs of power and temperature"></a>
-        <figcaption>This phone was already full, so power sits near zero. <a href="img/live.png">Whole window</a></figcaption>
+        <a href="img/live.png"><picture>
+          <source media="(max-width: 760px)" srcset="img/live-phone.png" width="473" height="226">
+          <img src="img/live-m.png" width="687" height="563" loading="lazy" alt="Live tab graphing the phone's power in watts">
+        </picture></a>
+        <figcaption>This phone was already full, so power sits near zero. <a class="full" href="img/live.png">Whole window</a></figcaption>
       </figure>
       <p>There is also a <a href="img/performance.png">Performance tab</a> for CPU load, memory and time until full.</p>
     </div>
@@ -130,8 +157,11 @@
     <div>
       <p>Every scan is saved as a text file you can keep with the repair ticket, and added as a row to a CSV that opens in Excel. With a pile of phones to check in, plug them in one after another and each one is scanned when it connects.</p>
       <figure>
-        <a href="img/report.png"><img src="img/report-m.png" width="624" height="472" loading="lazy" alt="Saved report listing model, firmware, battery health 98% Excellent, 490.46 cycles and first use 2025-02-01"></a>
-        <figcaption>A saved report, with the serial number hidden. <a href="img/report.png">Whole window</a></figcaption>
+        <a href="img/report.png"><picture>
+          <source media="(max-width: 760px)" srcset="img/report-phone.png" width="1116" height="1215">
+          <img src="img/report-m.png" width="624" height="472" loading="lazy" alt="Saved report listing model, firmware, battery health 98% Excellent, 490.46 cycles and first use 2025-02-01">
+        </picture></a>
+        <figcaption>A saved report, with the serial number hidden. <a class="full" href="img/report.png">Whole window</a></figcaption>
       </figure>
       <p>The files stay on your PC in <code>%LOCALAPPDATA%\SB-Reader\Scans</code>. You can pick another folder in Settings.</p>
     </div>
