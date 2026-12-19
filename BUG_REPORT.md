@@ -2,7 +2,7 @@
 
 Tested 2026-12-18 at commit ceb4435 on Windows 11, with a Galaxy S25+ (read only) and with simulated phones.
 Most tests ran in a scratch build of the same source. It had a few test hooks: a separate data folder, a separate ADB port, and a fixed PDF path in place of the Windows save dialog. "Simulated" below means a fake ADB server supplied the phone.
-Testing itself changed no app code. Bugs 1 to 6, 10, 11 and 14 were fixed afterwards on this branch and checked with simulated phones, not yet with a real one; each has a **Fixed** line. Bugs 10, 11, 14 and part of 9 came with the fixes for 2 and 6: the new status line makes those warnings visible, and it would have hidden more rows at large fonts. Normal scans, Live and Save PDF were rerun too. Still to check on the real S25+: all of bugs 1 to 6 in the fixed build, unplugging during a scan or PDF save, and locking the phone. Line numbers are for ceb4435; backend files are in `src-tauri/src`, and "index.html" is `frontend/index.html`.
+Testing itself changed no app code. Bugs 1 to 6, 10, 11 and 14 were fixed afterwards on this branch and checked with simulated phones, and where one phone is enough also with the real S25+ (section F); each has a **Fixed** line. Bugs 10, 11, 14 and part of 9 came with the fixes for 2 and 6: the new status line makes those warnings visible, and it would have hidden more rows at large fonts. Normal scans, Live and Save PDF were rerun too. Line numbers are for ceb4435; backend files are in `src-tauri/src`, and "index.html" is `frontend/index.html`.
 
 ## A. Confirmed bugs, worst first
 
@@ -148,6 +148,7 @@ Testing itself changed no app code. Bugs 1 to 6, 10, 11 and 14 were fixed afterw
 - **Cause:** the save error is ignored, lib.rs:1244, 1277, 1291, 1687.
 
 ### 17. Smaller confirmed problems
+- **Model code:** the Canadian test phone calls itself SM-S936W (its firmware name agrees), but the title and Model / Build say SM-S936U. The app prefers `ro.boot.em.model` over `ro.product.model`, parser.rs:429. Whether that choice was deliberate is not known.
 - **Log history shows every health figure in the same colour** (green in dark mode), even 1% and 71%. index.html:2728.
 - **RAM reads low:** the 12 GB S25+ shows 11 GB; a simulated 16 GB phone shows 15 GB. parser.rs:253.
 - **Capacity figures disagree:** Current Capacity stays at the scan value while the bar updates. In the live run the estimated total moved between 4796 and 4873 mAh with no hint it is an estimate.
@@ -187,8 +188,19 @@ Testing itself changed no app code. Bugs 1 to 6, 10, 11 and 14 were fixed afterw
 
 ## E. Not tested
 - **Installed app:** the Save PDF overwrite prompt and the error box. Testing stopped because someone was using the app.
-- **Real phone, hands on:** locked, screen off, unplugged during a scan or PDF save, replugged, approval revoked. Unplugging and approval were only simulated.
+- **Real phone, hands on:** approval revoked, and a second real phone. Both were only simulated. Unplugging, replugging and locking are in section F.
 - Copy, Projects, Open CSV, Open PDF guide and Change folder.
 - Windows display scaling on a real screen.
 - The rest of the 10-minute live run (the phone was no longer connected).
 - QR pairing from start to finish, Restart ADB, Disconnect All, the updater and the installer.
+
+## F. Fixed build on the real S25+ (2026-12-19)
+A scratch build of the fixed code, read only. Scans and PDF saves ran nonstop while the phone was unplugged by hand.
+- **Normal use:** health, cycles, voltage and temperature matched the phone's raw data. Auto-scan, the typed label, Live and Save PDF worked. The report was filed as Galaxy_S25_Plus, without the whole serial.
+- **Unplugged during a scan:** that scan was reported as failed. No row without health was added, and no saved report lost its data. "No phone" appeared about 6 seconds after the error.
+- **After unplugging:** results were marked "Phone disconnected" with the scan time, and Save PDF still worked. It is not certain that a PDF was being written at the moment of unplugging, but PDFs use data already read.
+- **Plugged in again:** the note cleared and the phone was scanned again without help.
+- **Locked, screen off for 20 seconds:** scans carried on normally.
+- **Totals for that run:** 146 scans saved, 96 PDFs requested, no page errors.
+- **Not shown by one real phone:** the missing-health case (this phone reports 98%) and swapping between phones. Those remain simulated.
+- Screenshot: `bug-report-images/fixed-unplugged-s25plus.png`
