@@ -29,7 +29,12 @@ pub struct Settings {
     /// Key of the interface font; see FONT_FAMILIES.
     #[serde(default = "default_font_family")]
     pub font_family: String,
+    /// Printed at the top of PDF reports; empty = left out.
+    #[serde(default)]
+    pub shop_name: String,
 }
+
+pub const MAX_SHOP_NAME_CHARS: usize = 60;
 
 /// Interface scale steps offered in Settings (percent).
 pub const FONT_SCALES: [u32; 5] = [90, 100, 110, 120, 130];
@@ -94,6 +99,7 @@ impl Default for Settings {
             auto_check_updates: true,
             font_scale: default_font_scale(),
             font_family: default_font_family(),
+            shop_name: String::new(),
         }
     }
 }
@@ -192,6 +198,14 @@ mod tests {
         assert_eq!(s.font_family, "segoe");
         assert_eq!(s.temp_unit, "F");
         assert_eq!(s.update_repo, DEFAULT_UPDATE_REPO);
+        assert_eq!(s.shop_name, "");
+    }
+
+    #[test]
+    fn shop_name_round_trip() {
+        let s = Settings { shop_name: "R\u{e9}par & \"Fix\"".into(), ..Default::default() };
+        let back = parse_settings(&serde_json::to_string(&s).unwrap());
+        assert_eq!(back.shop_name, s.shop_name);
     }
 
     #[test]

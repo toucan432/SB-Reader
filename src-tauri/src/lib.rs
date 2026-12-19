@@ -1,6 +1,8 @@
 mod adb;
 mod models;
 mod parser;
+mod pdf;
+mod report;
 mod settings;
 mod updater;
 
@@ -17,6 +19,7 @@ use crate::parser::{
     append_csv_master_log, format_diagnostic_report, normalize_current_ma,
     parse_dumpstate_archive_or_file, Telemetry,
 };
+use crate::report::{build_customer_report, clean_line, pdf_file_name, SavedScan};
 use crate::settings::{
     get_default_scans_dir, load_settings, save_settings, Settings, APP_VERSION,
 };
@@ -31,7 +34,7 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use tauri::{AppHandle, Emitter, Manager, State};
-use tauri_plugin_dialog::DialogExt;
+use tauri_plugin_dialog::{DialogExt, MessageDialogKind};
 
 #[derive(Clone)]
 struct CachedScan {
@@ -39,6 +42,7 @@ struct CachedScan {
     parsed: Telemetry,
     report: String,
     full_log: String,
+    scan: Arc<SavedScan>,
 }
 
 struct InnerState {
@@ -46,6 +50,10 @@ struct InnerState {
     last_user_dir: Option<PathBuf>,
     last_report_text: String,
     last_parsed: Option<(String, Telemetry)>,
+    /// Scans behind what Overview and Log show now, and the session list in Log
+    overview_scan: Option<Arc<SavedScan>>,
+    log_scan: Option<Arc<SavedScan>>,
+    history_scans: HashMap<String, Arc<SavedScan>>,
     detected_devices: HashMap<String, AdbDevice>,
     device_order: Vec<String>,
     selected_device: String,
@@ -80,6 +88,9 @@ impl AppState {
                 last_user_dir: None,
                 last_report_text: String::new(),
                 last_parsed: None,
+                overview_scan: None,
+                log_scan: None,
+                history_scans: HashMap::new(),
                 detected_devices: HashMap::new(),
                 device_order: Vec::new(),
                 selected_device: String::new(),
@@ -168,6 +179,7 @@ fn settings_payload(s: &Settings, fast: bool) -> Value {
         "auto_check_updates": s.auto_check_updates,
         "font_scale": s.font_scale,
         "font_family": s.font_family,
+        "shop_name": s.shop_name,
         "app_version": APP_VERSION,
         "adb_path": adb_path,
     })
@@ -427,6 +439,7 @@ fn save_and_push_scan(
     ));
     let _ = fs::create_dir_all(&user_dir);
 
+    let scanned_at = Local::now();
     let report = format_diagnostic_report(user_label, phone_name, &parsed);
     let model_slug = sanitize_filename(
         parsed
@@ -469,6 +482,16 @@ fn save_and_push_scan(
 
     {
         let mut st = inner_arc.lock().unwrap();
+        let scan = Arc::new(SavedScan {
+            label: user_label.to_string(),
+            phone_name: phone_name.to_string(),
+            parsed: parsed.clone(),
+            scanned_at,
+            dir: user_dir.clone(),
+        });
+        st.overview_scan = Some(Arc::clone(&scan));
+        st.log_scan = Some(Arc::clone(&scan));
+        st.history_scans.insert(dev_key, Arc::clone(&scan));
         st.last_user_dir = Some(user_dir);
         st.last_report_text = report.clone();
         let entry = CachedScan {
@@ -476,6 +499,7 @@ fn save_and_push_scan(
             parsed: parsed.clone(),
             report,
             full_log: full_log.clone(),
+            scan,
         };
         if !adb_serial.is_empty() {
             st.device_cache.insert(adb_serial.to_string(), entry.clone());
@@ -1007,6 +1031,8 @@ fn select_device(app: AppHandle, state: State<'_, AppState>, name: String) {
             let mut st = state.inner.lock().unwrap();
             st.last_parsed = Some((hit.phone_name.clone(), hit.parsed.clone()));
             st.last_report_text = hit.report;
+            st.overview_scan = Some(Arc::clone(&hit.scan));
+            st.log_scan = Some(hit.scan);
         }
         emit_ui(
             &app,
@@ -1200,6 +1226,12 @@ fn update_setting(app: AppHandle, state: State<'_, AppState>, key: String, value
                     }
                 }
             }
+            "shop_name" => {
+                if let Some(s) = value.as_str() {
+                    st.settings.shop_name =
+                        clean_line(s, settings::MAX_SHOP_NAME_CHARS).unwrap_or_default();
+                }
+            }
             "projects_dir" => {
                 if let Some(s) = value.as_str() {
                     if !s.trim().is_empty() {
@@ -1293,10 +1325,74 @@ fn copy_report(state: State<'_, AppState>) -> Value {
 }
 
 #[tauri::command]
-fn select_history_report(state: State<'_, AppState>, plain_text: String) {
+fn select_history_report(state: State<'_, AppState>, plain_text: String, key: String) {
+    let mut st = state.inner.lock().unwrap();
     if !plain_text.is_empty() {
-        state.inner.lock().unwrap().last_report_text = plain_text;
+        st.last_report_text = plain_text;
     }
+    st.log_scan = st.history_scans.get(&key).cloned();
+}
+
+/// Content of the PDF for the scan shown in Overview or Log. The page lays it
+/// out in its print view, then calls `save_pdf_report`.
+#[tauri::command]
+fn pdf_report_data(state: State<'_, AppState>, from_log: bool, label: Option<String>) -> Value {
+    let st = state.inner.lock().unwrap();
+    let scan = if from_log { &st.log_scan } else { &st.overview_scan };
+    match scan {
+        Some(s) => json!(build_customer_report(s, label.as_deref(), &st.settings.shop_name)),
+        None => Value::Null,
+    }
+}
+
+/// Asks where to save (Windows confirms before replacing a file), then prints
+/// the page's report view to that file and opens it.
+#[tauri::command]
+async fn save_pdf_report(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    from_log: bool,
+    label: Option<String>,
+) -> Result<Value, String> {
+    let scan = {
+        let st = state.inner.lock().unwrap();
+        if from_log { st.log_scan.clone() } else { st.overview_scan.clone() }
+    };
+    let (Some(scan), Some(win)) = (scan, app.get_webview_window("main")) else {
+        return Ok(json!({ "ok": false }));
+    };
+    let res = tauri::async_runtime::spawn_blocking(move || {
+        let _ = fs::create_dir_all(&scan.dir);
+        let picked = app
+            .dialog()
+            .file()
+            .set_parent(&win)
+            .set_title("Save PDF report")
+            .set_directory(&scan.dir)
+            .set_file_name(pdf_file_name(&scan, label.as_deref()))
+            .add_filter("PDF document", &["pdf"])
+            .blocking_save_file();
+        let Some(target) = picked.and_then(|p| p.into_path().ok()) else {
+            return json!({ "ok": false }); // cancelled
+        };
+        match pdf::print_to_pdf(&win, &target, pdf::regional_paper()) {
+            Ok(()) => {
+                let _ = open::that(&target);
+                json!({ "ok": true })
+            }
+            Err(e) => {
+                app.dialog()
+                    .message(format!("The PDF was not saved.\n\n{}", e))
+                    .title("SB-Reader")
+                    .kind(MessageDialogKind::Error)
+                    .parent(&win)
+                    .blocking_show();
+                json!({ "ok": false })
+            }
+        }
+    })
+    .await;
+    res.map_err(|e| e.to_string())
 }
 
 #[tauri::command]
@@ -1716,6 +1812,8 @@ pub fn run() {
             open_pdf,
             browse_local,
             select_history_report,
+            pdf_report_data,
+            save_pdf_report,
             restart_qr,
             stop_qr,
             wireless_pair,
