@@ -39,6 +39,9 @@ the phone, and nothing leaves the PC.
 
 Every scan is saved as a text report per device, and one CSV per project collects a whole batch in a single sheet.
 
+**Save PDF** (Overview and Log tabs) makes a one-page battery report to print or hand to a customer. Add your
+shop name in **Settings > General** to show it at the top. The PDF leaves out the serial number.
+
 ## Screenshots
 
 <table>

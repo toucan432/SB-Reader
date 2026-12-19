@@ -1437,34 +1437,35 @@
     html.pdf-print #pdfReport { display: block; }
   }
   #pdfReport {
+    /* The page margin lives here, not in the print settings: WebView2 paints
+       those margins in the app's dark window colour. */
+    padding: 0.9in 1.1in;
     color: #000; background: #fff; text-align: left;
     font-family: "Segoe UI", Arial, sans-serif; font-size: 11pt; line-height: 1.4;
     print-color-adjust: exact; -webkit-print-color-adjust: exact;
   }
-  #pdfReport .pr-head {
-    display: flex; justify-content: space-between; align-items: flex-end; gap: 24pt;
-    padding-bottom: 8pt; border-bottom: 2pt solid #000;
-  }
-  #pdfReport .pr-shop { font-size: 20pt; font-weight: 700; line-height: 1.2; overflow-wrap: anywhere; }
-  #pdfReport .pr-kind { font-size: 12pt; white-space: nowrap; }
-  #pdfReport .pr-head.no-shop .pr-kind { font-size: 20pt; font-weight: 700; line-height: 1.2; }
-  #pdfReport .pr-device { font-size: 17pt; font-weight: 600; margin: 20pt 0 10pt; line-height: 1.25; overflow-wrap: anywhere; }
-  #pdfReport .pr-health { display: flex; align-items: center; gap: 22pt; border: 1pt solid #000; padding: 14pt 18pt; }
-  #pdfReport .pr-pct { font-size: 50pt; font-weight: 700; line-height: 1; white-space: nowrap; }
-  #pdfReport .pr-cap { font-size: 10pt; color: #333; }
-  #pdfReport .pr-grade { font-size: 20pt; font-weight: 700; line-height: 1.25; }
-  #pdfReport .pr-scale { display: grid; grid-template-columns: repeat(4, 1fr); margin-top: 8pt; }
-  #pdfReport .pr-step { border: 0.75pt solid #000; border-left-width: 0; padding: 4pt 6pt; text-align: center; font-size: 9.5pt; }
-  #pdfReport .pr-step:first-child { border-left-width: 0.75pt; }
+  #pdfReport .pr-head { text-align: center; padding-bottom: 12pt; border-bottom: 0.75pt solid #999; }
+  #pdfReport .pr-shop { font-size: 13pt; color: #333; margin-bottom: 2pt; overflow-wrap: anywhere; }
+  #pdfReport .pr-shop:empty { display: none; }
+  #pdfReport .pr-kind { font-size: 20pt; font-weight: 700; line-height: 1.25; }
+  #pdfReport .pr-health { text-align: center; padding: 24pt 0 20pt; }
+  #pdfReport .pr-device { font-size: 17pt; font-weight: 600; line-height: 1.25; overflow-wrap: anywhere; }
+  #pdfReport .pr-pct { font-size: 54pt; font-weight: 700; line-height: 1; margin-top: 14pt; }
+  #pdfReport .pr-cap { font-size: 10pt; color: #444; margin-top: 4pt; }
+  #pdfReport .pr-grade { font-size: 17pt; font-weight: 700; margin-top: 12pt; line-height: 1.25; }
+  /* The grade is marked with an outline, not a filled box, to save ink */
+  #pdfReport .pr-scale { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6pt; }
+  #pdfReport .pr-step { border: 0.75pt solid #bbb; border-radius: 4pt; padding: 5pt 4pt; text-align: center; font-size: 9.5pt; color: #555; }
   #pdfReport .pr-step b { display: block; font-weight: 600; }
-  #pdfReport .pr-step.on { background: #000; color: #fff; }
-  #pdfReport h2 { font-size: 12pt; font-weight: 700; margin: 22pt 0 2pt; color: #000; }
+  #pdfReport .pr-step.on { color: #000; outline: 2pt solid #000; outline-offset: -1pt; }
+  #pdfReport .pr-step.on b { font-weight: 700; }
+  #pdfReport h2 { font-size: 12pt; font-weight: 700; margin: 24pt 0 2pt; color: #000; }
   #pdfReport table { width: 100%; border-collapse: collapse; }
-  #pdfReport td { padding: 6pt 0; border-bottom: 0.5pt solid #999; vertical-align: top; overflow-wrap: anywhere; }
-  #pdfReport td:first-child { width: 38%; color: #333; padding-right: 12pt; }
-  #pdfReport td:last-child { font-weight: 600; }
-  #pdfReport td.none { font-weight: 400; font-style: italic; color: #555; }
-  #pdfReport .pr-foot { margin-top: 24pt; font-size: 9pt; color: #333; }
+  #pdfReport td { padding: 6pt 0; border-bottom: 0.5pt solid #ccc; vertical-align: top; overflow-wrap: anywhere; }
+  #pdfReport td:first-child { width: 42%; color: #444; padding-right: 12pt; }
+  #pdfReport td:last-child { font-weight: 600; text-align: right; }
+  #pdfReport td.none { font-weight: 400; color: #666; }
+  #pdfReport .pr-foot { margin-top: 28pt; text-align: center; font-size: 9pt; color: #666; }
 </style>
 </head>
 <body>
@@ -1980,10 +1981,12 @@
 <!-- One-page PDF report, filled by fillPdfReport() and only visible when printing -->
 <div id="pdfReport">
   <div class="pr-head"><div class="pr-shop"></div><div class="pr-kind">Battery Health Report</div></div>
-  <div class="pr-device"></div>
   <div class="pr-health">
-    <div><div class="pr-pct"></div><div class="pr-cap">of original capacity</div></div>
-    <div><div class="pr-grade"></div><div class="pr-note"></div></div>
+    <div class="pr-device"></div>
+    <div class="pr-pct"></div>
+    <div class="pr-cap"></div>
+    <div class="pr-grade"></div>
+    <div class="pr-note"></div>
   </div>
   <div class="pr-scale">
     <div class="pr-step" data-g="Replace"><b>Replace</b>below 80%</div>
@@ -1993,11 +1996,7 @@
   </div>
   <h2>Battery</h2><table class="pr-battery"></table>
   <h2>Phone</h2><table class="pr-phone"></table>
-  <div class="pr-foot">
-    These values come from the phone's own battery records and describe the battery on the date shown.
-    They are a guide to its condition, not a laboratory test.<br>
-    <span class="pr-ver"></span>
-  </div>
+  <div class="pr-foot"></div>
 </div>
 
 <script>
@@ -2643,13 +2642,12 @@
   function fillPdfReport(r) {
     const root = document.getElementById("pdfReport");
     const set = (sel, text) => { root.querySelector(sel).textContent = text; };
-    root.querySelector(".pr-head").classList.toggle("no-shop", !r.shop_name);
     set(".pr-shop", r.shop_name || "");
     set(".pr-device", r.device || "Phone model not reported");
     const known = r.health_pct !== null;
     set(".pr-pct", known ? r.health_pct + "%" : "N/A");
-    set(".pr-cap", known ? "of original capacity" : "Battery health");
-    set(".pr-grade", r.grade || "Not reported by phone");
+    set(".pr-cap", known ? "of original capacity" : "");
+    set(".pr-grade", r.grade || "Battery health not reported");
     set(".pr-note", r.grade_note);
     root.querySelectorAll(".pr-step").forEach(el => el.classList.toggle("on", el.dataset.g === r.grade));
     const rows = (sel, list) => root.querySelector(sel).replaceChildren(...list.map(row => {
@@ -2662,7 +2660,7 @@
     }));
     rows(".pr-battery", r.battery_rows);
     rows(".pr-phone", r.phone_rows);
-    set(".pr-ver", "Read with SB-Reader " + r.app_version + ".");
+    set(".pr-foot", "Battery data recorded by the phone, read with SB-Reader " + r.app_version);
   }
 
   let pdfSaving = false;

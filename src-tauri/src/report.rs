@@ -88,7 +88,7 @@ fn grade_for(pct: Option<i64>) -> (Option<&'static str>, &'static str) {
         "NORMAL" => (Some("Normal"), "Normal wear for a used phone. No action needed."),
         "FAIR" => (Some("Fair"), "Noticeable wear. Plan for a battery replacement."),
         "REPLACE" => (Some("Replace"), "The battery is worn. Replacement is recommended."),
-        _ => (None, "The phone did not report a battery health value."),
+        _ => (None, "This phone does not share a health value."),
     }
 }
 
@@ -143,7 +143,9 @@ pub fn build_customer_report(
         value: Some(scan.scanned_at.format("%-d %b %Y, %H:%M").to_string()),
     });
 
-    let mut battery_rows = vec![
+    // The charge level is left out on purpose: next to the health figure it
+    // reads like a second, worse battery result.
+    let battery_rows = vec![
         ReportRow {
             label: "Charge cycles",
             value: t.battery_cycles.map(|c| thousands(c.round() as i64)),
@@ -154,16 +156,6 @@ pub fn build_customer_report(
             value: t.battery_first_use.as_deref().map(readable_date),
         },
     ];
-    if let Some(lvl) = t.battery_current_level {
-        let mah = t
-            .battery_charge_counter_mah
-            .map(|cc| format!(" ({} mAh)", thousands(cc)))
-            .unwrap_or_default();
-        battery_rows.push(ReportRow {
-            label: "Charge level at scan",
-            value: Some(format!("{}%{}", lvl, mah)),
-        });
-    }
 
     CustomerReport {
         shop_name: clean_line(shop_name, crate::settings::MAX_SHOP_NAME_CHARS),
@@ -247,7 +239,9 @@ mod tests {
         assert_eq!(value(&r.battery_rows, "Charge cycles"), Some("1,491"));
         assert_eq!(value(&r.battery_rows, "Full charge capacity"), Some("4,755 of 4,900 mAh when new"));
         assert_eq!(value(&r.battery_rows, "First-use date"), Some("1 Feb 2025"));
-        assert_eq!(value(&r.battery_rows, "Charge level at scan"), Some("49% (2,310 mAh)"));
+        // The charge level would be mistaken for battery health
+        let all = serde_json::to_string(&r).unwrap();
+        assert!(!all.contains("49%") && !all.contains("2,310"));
     }
 
     #[test]
@@ -261,7 +255,6 @@ mod tests {
         }
         // Optional rows are left out instead of printed empty
         assert!(!r.phone_rows.iter().any(|x| x.label == "Label"));
-        assert!(!r.battery_rows.iter().any(|x| x.label == "Charge level at scan"));
     }
 
     // Samsung phones often report only the charge right now. That is not the

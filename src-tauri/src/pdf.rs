@@ -92,11 +92,12 @@ unsafe fn start_print(
     let opts = env.CreatePrintSettings()?;
     opts.SetPageWidth(paper.0)?;
     opts.SetPageHeight(paper.1)?;
-    // Printers cannot reach the paper edge; 0.6 in is safe for all of them
-    opts.SetMarginTop(0.6)?;
-    opts.SetMarginBottom(0.6)?;
-    opts.SetMarginLeft(0.7)?;
-    opts.SetMarginRight(0.7)?;
+    // The page adds its own white margin (#pdfReport padding). Margins set here
+    // are painted in the window's dark background colour.
+    opts.SetMarginTop(0.0)?;
+    opts.SetMarginBottom(0.0)?;
+    opts.SetMarginLeft(0.0)?;
+    opts.SetMarginRight(0.0)?;
     opts.SetScaleFactor(1.0)?;
     opts.SetShouldPrintBackgrounds(true)?;
     opts.SetShouldPrintHeaderAndFooter(false)?;
