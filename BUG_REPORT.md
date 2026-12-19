@@ -1,8 +1,8 @@
 # SB-Reader 5.7.1 bug report
 
-Tested 2026-12-18 at commit ceb4435 on Windows 11, with a Galaxy S25+ (read only) and with simulated phones.
+Tested 2026-12-18 at commit e24419a on Windows 11, with a Galaxy S25+ (read only) and with simulated phones.
 Most tests ran in a scratch build of the same source. It had a few test hooks: a separate data folder, a separate ADB port, and a fixed PDF path in place of the Windows save dialog. "Simulated" below means a fake ADB server supplied the phone.
-Testing itself changed no app code. Bugs 1 to 6, 10, 11 and 14 were fixed afterwards on this branch and checked with simulated phones, and where one phone is enough also with the real S25+ (section F); each has a **Fixed** line. Bugs 10, 11, 14 and part of 9 came with the fixes for 2 and 6: the new status line makes those warnings visible, and it would have hidden more rows at large fonts. Normal scans, Live and Save PDF were rerun too. Line numbers are for ceb4435; backend files are in `src-tauri/src`, and "index.html" is `frontend/index.html`.
+Testing itself changed no app code. Bugs 1 to 6, 10, 11 and 14 were fixed afterwards on this branch and checked with simulated phones, and where one phone is enough also with the real S25+ (section F); each has a **Fixed** line. Bugs 10, 11, 14 and part of 9 came with the fixes for 2 and 6: the new status line makes those warnings visible, and it would have hidden more rows at large fonts. Normal scans, Live and Save PDF were rerun too. Line numbers are for e24419a; backend files are in `src-tauri/src`, and "index.html" is `frontend/index.html`.
 
 ## A. Confirmed bugs, worst first
 
