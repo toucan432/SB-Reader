@@ -1423,6 +1423,48 @@
     font-size: 12px;
     color: var(--fg-muted);
   }
+
+  /* --- PDF REPORT ---
+     Printed by WebView2 (src/pdf.rs). Fixed black on white: it uses none of the
+     theme, accent or font settings. Fits the printable area of Letter and A4. */
+  #pdfReport { display: none; }
+  @media print {
+    html.pdf-print, html.pdf-print body {
+      display: block; width: auto; height: auto; min-height: 0; overflow: visible;
+      margin: 0; padding: 0; background: #fff; color-scheme: light;
+    }
+    html.pdf-print body > *:not(#pdfReport) { display: none !important; }
+    html.pdf-print #pdfReport { display: block; }
+  }
+  #pdfReport {
+    color: #000; background: #fff; text-align: left;
+    font-family: "Segoe UI", Arial, sans-serif; font-size: 11pt; line-height: 1.4;
+    print-color-adjust: exact; -webkit-print-color-adjust: exact;
+  }
+  #pdfReport .pr-head {
+    display: flex; justify-content: space-between; align-items: flex-end; gap: 24pt;
+    padding-bottom: 8pt; border-bottom: 2pt solid #000;
+  }
+  #pdfReport .pr-shop { font-size: 20pt; font-weight: 700; line-height: 1.2; overflow-wrap: anywhere; }
+  #pdfReport .pr-kind { font-size: 12pt; white-space: nowrap; }
+  #pdfReport .pr-head.no-shop .pr-kind { font-size: 20pt; font-weight: 700; line-height: 1.2; }
+  #pdfReport .pr-device { font-size: 17pt; font-weight: 600; margin: 20pt 0 10pt; line-height: 1.25; overflow-wrap: anywhere; }
+  #pdfReport .pr-health { display: flex; align-items: center; gap: 22pt; border: 1pt solid #000; padding: 14pt 18pt; }
+  #pdfReport .pr-pct { font-size: 50pt; font-weight: 700; line-height: 1; white-space: nowrap; }
+  #pdfReport .pr-cap { font-size: 10pt; color: #333; }
+  #pdfReport .pr-grade { font-size: 20pt; font-weight: 700; line-height: 1.25; }
+  #pdfReport .pr-scale { display: grid; grid-template-columns: repeat(4, 1fr); margin-top: 8pt; }
+  #pdfReport .pr-step { border: 0.75pt solid #000; border-left-width: 0; padding: 4pt 6pt; text-align: center; font-size: 9.5pt; }
+  #pdfReport .pr-step:first-child { border-left-width: 0.75pt; }
+  #pdfReport .pr-step b { display: block; font-weight: 600; }
+  #pdfReport .pr-step.on { background: #000; color: #fff; }
+  #pdfReport h2 { font-size: 12pt; font-weight: 700; margin: 22pt 0 2pt; color: #000; }
+  #pdfReport table { width: 100%; border-collapse: collapse; }
+  #pdfReport td { padding: 6pt 0; border-bottom: 0.5pt solid #999; vertical-align: top; overflow-wrap: anywhere; }
+  #pdfReport td:first-child { width: 38%; color: #333; padding-right: 12pt; }
+  #pdfReport td:last-child { font-weight: 600; }
+  #pdfReport td.none { font-weight: 400; font-style: italic; color: #555; }
+  #pdfReport .pr-foot { margin-top: 24pt; font-size: 9pt; color: #333; }
 </style>
 </head>
 <body>
@@ -1474,6 +1516,7 @@
             <span>Label:</span>
             <input id="labelInput" class="input-flat label-input" type="text" value="" autocomplete="off">
             <select id="devSelect" class="dev-select" onchange="onDeviceSelected()"></select>
+            <button id="ovPdfBtn" class="btn btn-primary" onclick="savePdfReport(this, false)" disabled>Save PDF</button>
           </div>
         </div>
         <div class="hero-metrics">
@@ -1732,6 +1775,7 @@
         <div class="page-title">Diagnostic Log</div>
         <div class="btn-group">
           <button id="copyBtn" class="btn btn-primary" onclick="doCopy()">Copy</button>
+          <button id="logPdfBtn" class="btn btn-primary" onclick="savePdfReport(this, true)" disabled>Save PDF</button>
           <button class="btn" onclick="pyCall('open_projects')">Projects</button>
           <button class="btn" onclick="pyCall('open_csv')">Open CSV</button>
           <button class="btn" onclick="doScan('pixel_bugreport')">Full Bugreport</button>
@@ -1775,7 +1819,7 @@
           <div class="grade-box g3"><div class="gpct">80-84%</div><div class="glbl">Fair</div></div>
           <div class="grade-box g4"><div class="gpct">&lt;80%</div><div class="glbl">Replace</div></div>
         </div>
-        <div class="path-box" id="guideOutPath">Outputs: %LOCALAPPDATA%\SB-Reader\Scans (report .txt + Master Log .txt &amp; .csv)</div>
+        <div class="path-box" id="guideOutPath">Outputs: %LOCALAPPDATA%\SB-Reader\Scans (report .txt and .pdf + Master Log .txt &amp; .csv)</div>
       </div>
     </section>
 
@@ -1882,13 +1926,17 @@
           <div class="tbl-title" style="padding-bottom:7px;border-bottom:1px solid var(--border);margin-bottom:4px">Storage &amp; ADB Engine</div>
           <div class="set-row set-stack">
             <div style="display:flex;justify-content:space-between;align-items:center">
-              <div><div class="set-title">Projects Output Folder</div><div class="set-desc">Where TXT reports and Master CSV logs are saved</div></div>
+              <div><div class="set-title">Projects Output Folder</div><div class="set-desc">Where TXT and PDF reports and Master CSV logs are saved</div></div>
               <div class="btn-group">
                 <button class="btn" onclick="pyCall('pick_projects_dir')">Change</button>
                 <button class="btn" onclick="pyCall('reset_projects_dir')">Reset</button>
               </div>
             </div>
             <div id="setProjPath" class="path-box">-</div>
+          </div>
+          <div class="set-row">
+            <div><div class="set-title">Shop Name</div><div class="set-desc">Printed at the top of PDF reports (optional)</div></div>
+            <input id="setShopName" class="input-flat" style="width:200px" type="text" maxlength="60" autocomplete="off" placeholder="Your shop" onchange="saveSet('shop_name', this.value)">
           </div>
           <div class="set-row">
             <div><div class="set-title">ADB Engine</div><div class="set-desc">Restart server if a phone hangs or stops responding</div></div>
@@ -1927,6 +1975,29 @@
   </main>
 
 
+</div>
+
+<!-- One-page PDF report, filled by fillPdfReport() and only visible when printing -->
+<div id="pdfReport">
+  <div class="pr-head"><div class="pr-shop"></div><div class="pr-kind">Battery Health Report</div></div>
+  <div class="pr-device"></div>
+  <div class="pr-health">
+    <div><div class="pr-pct"></div><div class="pr-cap">of original capacity</div></div>
+    <div><div class="pr-grade"></div><div class="pr-note"></div></div>
+  </div>
+  <div class="pr-scale">
+    <div class="pr-step" data-g="Replace"><b>Replace</b>below 80%</div>
+    <div class="pr-step" data-g="Fair"><b>Fair</b>80 to 84%</div>
+    <div class="pr-step" data-g="Normal"><b>Normal</b>85 to 94%</div>
+    <div class="pr-step" data-g="Excellent"><b>Excellent</b>95% and up</div>
+  </div>
+  <h2>Battery</h2><table class="pr-battery"></table>
+  <h2>Phone</h2><table class="pr-phone"></table>
+  <div class="pr-foot">
+    These values come from the phone's own battery records and describe the battery on the date shown.
+    They are a guide to its condition, not a laboratory test.<br>
+    <span class="pr-ver"></span>
+  </div>
 </div>
 
 <script>
@@ -2413,7 +2484,9 @@
     start_scan: (a) => ({ strategy: a[0] || "fast_adb", userLabelInput: a[1] || "", phoneChoice: a[2] || "" }),
     select_device: (a) => ({ name: a[0] || "" }),
     update_setting: (a) => ({ key: a[0] || "", value: a[1] }),
-    select_history_report: (a) => ({ plainText: a[0] || "" }),
+    select_history_report: (a) => ({ plainText: a[0] || "", key: a[1] || "" }),
+    pdf_report_data: (a) => ({ fromLog: !!a[0], label: a[1] }),
+    save_pdf_report: (a) => ({ fromLog: !!a[0], label: a[1] }),
     wireless_pair: (a) => ({ addr: a[0] || "", code: a[1] || "" }),
     wireless_connect: (a) => ({ addr: a[0] || "" }),
     refresh_devices: (a) => ({ silent: !!a[0] }),
@@ -2566,6 +2639,55 @@
     }
   }
 
+  // Put the report data into the print view. Text only, never as HTML.
+  function fillPdfReport(r) {
+    const root = document.getElementById("pdfReport");
+    const set = (sel, text) => { root.querySelector(sel).textContent = text; };
+    root.querySelector(".pr-head").classList.toggle("no-shop", !r.shop_name);
+    set(".pr-shop", r.shop_name || "");
+    set(".pr-device", r.device || "Phone model not reported");
+    const known = r.health_pct !== null;
+    set(".pr-pct", known ? r.health_pct + "%" : "N/A");
+    set(".pr-cap", known ? "of original capacity" : "Battery health");
+    set(".pr-grade", r.grade || "Not reported by phone");
+    set(".pr-note", r.grade_note);
+    root.querySelectorAll(".pr-step").forEach(el => el.classList.toggle("on", el.dataset.g === r.grade));
+    const rows = (sel, list) => root.querySelector(sel).replaceChildren(...list.map(row => {
+      const tr = document.createElement("tr");
+      tr.insertCell().textContent = row.label;
+      const v = tr.insertCell();
+      v.textContent = row.value === null ? "Not reported by phone" : row.value;
+      v.classList.toggle("none", row.value === null);
+      return tr;
+    }));
+    rows(".pr-battery", r.battery_rows);
+    rows(".pr-phone", r.phone_rows);
+    set(".pr-ver", "Read with SB-Reader " + r.app_version + ".");
+  }
+
+  let pdfSaving = false;
+  async function savePdfReport(btn, fromLog) {
+    if (pdfSaving) return;
+    pdfSaving = true;
+    // Overview prints the Label box as it reads now; Log keeps the label saved with that scan
+    const label = fromLog ? null : document.getElementById("labelInput").value;
+    const root = document.documentElement;
+    try {
+      const data = await pyCall("pdf_report_data", fromLog, label);
+      if (!data) return;
+      fillPdfReport(data);
+      root.classList.add("pdf-print");
+      const res = await pyCall("save_pdf_report", fromLog, label);
+      if (res && res.ok) {
+        btn.textContent = "Saved";
+        setTimeout(() => { btn.textContent = "Save PDF"; }, 1300);
+      }
+    } finally {
+      root.classList.remove("pdf-print");
+      pdfSaving = false;
+    }
+  }
+
   function escHtml(s) {
     return String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
   }
@@ -2573,6 +2695,8 @@
   function renderStructuredLog(rawText) {
     const box = document.getElementById("logViewer");
     const lines = String(rawText || "").split(/\r?\n/);
+    // "SCAN FAILED" logs have nothing to put in a report
+    document.getElementById("logPdfBtn").disabled = !lines[0].startsWith("SB-READER");
     let html = "";
     lines.forEach((line, idx) => {
       const s = line.trim();
@@ -2608,7 +2732,7 @@
         activeHistIdx = idx;
         renderHistory();
         renderStructuredLog(item.text);
-        pyCall("select_history_report", item.plain);
+        pyCall("select_history_report", item.plain, item.key);
       };
       list.appendChild(btn);
     });
@@ -2646,9 +2770,11 @@
     if (autoUpd && s.auto_check_updates !== undefined) autoUpd.checked = !!s.auto_check_updates;
     const verEl = document.getElementById("setAppVer");
     if (verEl && s.app_version) verEl.textContent = s.app_version;
+    const shopEl = document.getElementById("setShopName");
+    if (document.activeElement !== shopEl) shopEl.value = s.shop_name || "";
     if (s.projects_dir) {
       document.getElementById("setProjPath").textContent = s.projects_dir;
-      document.getElementById("guideOutPath").textContent = "Outputs: " + s.projects_dir + " (report .txt + Master Log .txt & .csv)";
+      document.getElementById("guideOutPath").textContent = "Outputs: " + s.projects_dir + " (report .txt and .pdf + Master Log .txt & .csv)";
     }
   }
 
@@ -2931,6 +3057,7 @@
       }
     },
     updateOverview(d) {
+      document.getElementById("ovPdfBtn").disabled = false;
       const hb = document.getElementById("healthBig");
       hb.textContent = d.health_big;
       hb.style.color = d.health_color;
