@@ -237,9 +237,29 @@ fn txt_file_name(label: &str, model: &str, parsed: &Telemetry, is_file: bool) ->
     let id = if is_file || serial.is_empty() {
         Local::now().format("%Y%m%d_%H%M%S").to_string()
     } else {
-        serial[serial.len().saturating_sub(6)..].iter().collect()
+        // Never the whole serial, however short it is
+        serial[serial.len() - (serial.len() / 2).clamp(1, 6)..].iter().collect()
     };
-    format!("SB_Reader_{}_{}_{}.txt", sanitize_filename(label), sanitize_filename(model), id)
+    format!("SB_Reader_{}_{}_{}.txt", sanitize_filename(label), model_slug(model), id)
+}
+
+/// File names cannot show "+", which would file an S25+ as an S25
+fn model_slug(model: &str) -> String {
+    sanitize_filename(&model.replace('+', " Plus"))
+}
+
+/// Up to 5.7.1 the name had no serial and no "Plus". Takes over this phone's
+/// old file, so the Master Log does not list the phone twice. Another phone's
+/// old file is left alone.
+fn adopt_old_report(root: &Path, label: &str, phone_name: &str, model: &str, serial: &str, new: &Path) {
+    let label = sanitize_filename(label);
+    let dir = root.join(format!("User_{}_{}", label, sanitize_filename(phone_name)));
+    let old = dir.join(format!("SB_Reader_{}_{}.txt", label, sanitize_filename(model)));
+    let row = format_row("Serial", serial);
+    if !new.exists() && fs::read_to_string(&old).is_ok_and(|txt| txt.lines().any(|l| l == row)) {
+        let _ = fs::rename(&old, new);
+        let _ = fs::remove_dir(&dir); // only goes if nothing is left in it
+    }
 }
 
 fn apply_window_theme(app: &AppHandle, color_mode: &str) {
@@ -532,7 +552,7 @@ fn save_and_push_scan(
     let user_dir = projects_dir.join(format!(
         "User_{}_{}",
         sanitize_filename(user_label),
-        sanitize_filename(phone_name)
+        model_slug(phone_name)
     ));
     let _ = fs::create_dir_all(&user_dir);
 
@@ -544,20 +564,8 @@ fn save_and_push_scan(
         .or(parsed.model_number.as_deref())
         .unwrap_or("Device");
     let report_file = user_dir.join(txt_file_name(user_label, model, &parsed, is_file));
-    // Up to 5.7.1 the name had no serial. Take over this phone's old file, so
-    // the Master Log does not list the phone twice.
     if let (false, Some(serial)) = (is_file, parsed.meid_or_serial.as_deref()) {
-        let old = user_dir.join(format!(
-            "SB_Reader_{}_{}.txt",
-            sanitize_filename(user_label),
-            sanitize_filename(model)
-        ));
-        let row = format_row("Serial", serial);
-        if !report_file.exists()
-            && fs::read_to_string(&old).is_ok_and(|txt| txt.lines().any(|l| l == row))
-        {
-            let _ = fs::rename(&old, &report_file);
-        }
+        adopt_old_report(&projects_dir, user_label, phone_name, model, serial, &report_file);
     }
     let saved = fs::write(&report_file, &report);
     let status = match &saved {
@@ -2071,11 +2079,47 @@ mod overview_tests {
     #[test]
     fn same_model_phones_get_their_own_report_file() {
         let t = |s: &str| Telemetry { meid_or_serial: Some(s.into()), ..Default::default() };
-        let a = txt_file_name("Default", "Galaxy S25", &t("R5CX1111111"), false);
+        let a = txt_file_name("Default", "Galaxy S25", &t("R5CX12111111"), false);
         assert_eq!(a, "SB_Reader_Default_Galaxy_S25_111111.txt");
-        assert_ne!(a, txt_file_name("Default", "Galaxy S25", &t("R5CX2222222"), false));
-        assert!(!txt_file_name("Default", "X", &t("R5CX1111111"), true).contains("111111.txt"));
+        assert_ne!(a, txt_file_name("Default", "Galaxy S25", &t("R5CX12222222"), false));
+        // Same ending, but an S25+ is not an S25
+        assert_eq!(
+            txt_file_name("Default", "Galaxy S25+", &t("R5CX12111111"), false),
+            "SB_Reader_Default_Galaxy_S25_Plus_111111.txt"
+        );
+        assert!(!txt_file_name("Default", "X", &t("AB12"), false).contains("AB12"));
+        assert!(!txt_file_name("Default", "X", &t("R5CX12111111"), true).contains("111111.txt"));
         assert!(txt_file_name("Default", "X", &Telemetry::default(), false).ends_with(".txt"));
+    }
+
+    #[test]
+    fn old_report_is_taken_over_only_by_its_own_phone() {
+        let root = std::env::temp_dir().join(format!("sbr_adopt_{}", std::process::id()));
+        let old_dir = root.join("User_Default_Samsung_Galaxy_S25");
+        let new_dir = root.join("User_Default_Samsung_Galaxy_S25_Plus");
+        fs::create_dir_all(&old_dir).unwrap();
+        fs::create_dir_all(&new_dir).unwrap();
+        let old = old_dir.join("SB_Reader_Default_Galaxy_S25.txt");
+        fs::write(&old, format!("SB-READER\n{}\n", format_row("Serial", "R5CX12111111"))).unwrap();
+
+        let new = new_dir.join("new.txt");
+        let adopt = |serial| {
+            adopt_old_report(&root, "Default", "Samsung Galaxy S25+", "Galaxy S25+", serial, &new)
+        };
+        adopt("R5CX12222222");
+        assert!(old.exists() && !new.exists());
+        adopt("R5CX12111111");
+        assert!(!old_dir.exists() && new.exists());
+        fs::remove_dir_all(&root).unwrap();
+    }
+
+    /// A message sent to an element that is not on the page is never seen
+    #[test]
+    fn page_has_the_elements_that_show_messages() {
+        let page = include_str!("../../frontend/index.html");
+        for id in ["statusText", "progWrap", "ovNote"] {
+            assert!(page.contains(&format!("id=\"{}\"", id)), "no element with id {}", id);
+        }
     }
 
     #[test]

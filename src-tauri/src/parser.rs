@@ -910,6 +910,17 @@ mod tests {
         assert_eq!(t.battery_cycles, None);
         assert_eq!(t.battery_current_level, None);
         assert_eq!(t.battery_charge_counter_mah, None);
+        let report = format_diagnostic_report("", "Phone", &t);
+        assert!(!report.contains("REPLACE") && !report.contains("1%"), "{}", report);
+        let csv = std::env::temp_dir().join(format!("sbr_minus_one_{}.csv", std::process::id()));
+        append_csv_master_log(&csv, "", &t).unwrap();
+        let text = std::fs::read_to_string(&csv).unwrap();
+        std::fs::remove_file(&csv).unwrap();
+        let row: Vec<&str> = text.lines().last().unwrap().split(',').collect();
+        for col in [8, 12, 13] {
+            assert!(matches!(row[col], "" | "N/A"), "column {}: {}", col, text); // health, cycles, level
+        }
+        assert!(!text.contains("REPLACE"), "{}", text);
         let (live, _) = parse_live_telemetry_dump("level: -1\nCharge counter: -1\n", None);
         assert_eq!((live.level, live.charge_counter_mah), (None, None));
         assert_eq!(first_uint("bms-1: 42"), Some(1)); // a hyphen inside a name is not a minus sign
