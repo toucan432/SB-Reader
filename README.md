@@ -106,7 +106,7 @@ both installers attached.
 
 ## Code signing policy
 
-Releases up to v5.6.0 are not code-signed. Signing through the SignPath Foundation is being set up.
+Releases up to v5.7.0 are not code-signed. Signing through the SignPath Foundation is being set up.
 The [code signing policy](CODE_SIGNING_POLICY.md) covers what gets signed, who approves it, and privacy.
 
 ## License
