@@ -2,12 +2,13 @@
 
 Tested 2026-12-18 at commit ceb4435 on Windows 11, with a Galaxy S25+ (read only) and with simulated phones.
 Most tests ran in a scratch build of the same source. It had a few test hooks: a separate data folder, a separate ADB port, and a fixed PDF path in place of the Windows save dialog. "Simulated" below means a fake ADB server supplied the phone.
-Testing itself changed no app code. Bugs 1 to 6, 10, 11 and 14 were fixed afterwards on this branch and checked with simulated phones, not yet with a real one; each has a **Fixed** line. Line numbers are for ceb4435; backend files are in `src-tauri/src`, and "index.html" is `frontend/index.html`.
+Testing itself changed no app code. Bugs 1 to 6, 10, 11 and 14 were fixed afterwards on this branch and checked with simulated phones, not yet with a real one; each has a **Fixed** line. Bugs 10, 11, 14 and part of 9 came with the fixes for 2 and 6: the new status line makes those warnings visible, and it would have hidden more rows at large fonts. Normal scans, Live and Save PDF were rerun too. Still to check on the real S25+: all of bugs 1 to 6 in the fixed build, unplugging during a scan or PDF save, and locking the phone. Line numbers are for ceb4435; backend files are in `src-tauri/src`, and "index.html" is `frontend/index.html`.
 
 ## A. Confirmed bugs, worst first
 
 ### 1. "Health not available" is shown as 1%, REPLACE
 - **Fixed:** negative values now read as N/A, on screen, in Live and in the PDF.
+- **Checked (simulated):** a phone reporting -1 for health, cycles, level and charge gives N/A or blank on screen and in the TXT, CSV and PDF, with no grade. Unit test `minus_one_means_not_available`.
 - **What happens:** when a Samsung phone reports health as -1 (not available), the app and the PDF say 1%, REPLACE. Cycles of -1 show as 0.01. A level or charge counter of -1 shows as 1.
 - **Steps (simulated):** connect a phone whose `mSavedBatteryAsoc` is -1.
 - **Should:** show N/A.
@@ -18,6 +19,7 @@ Testing itself changed no app code. Bugs 1 to 6, 10, 11 and 14 were fixed afterw
 
 ### 2. The previous phone's results stay on screen for the next phone
 - **Fixed:** another phone clears the results and turns Save PDF off until it is scanned. After unplugging, the same phone's results stay so a report can still be saved, marked "Phone disconnected" with the scan time.
+- **Checked (simulated):** swapping phones, an unapproved phone, losing and regaining approval, switching between two phones, swapping mid-scan, and reloading. Unit test `results_and_label_never_pass_to_the_next_phone`.
 - **What happens:** after phone A is unplugged and B is plugged in, A's results stay, with Save PDF enabled, while B is waiting for approval, scanning or failed. One run showed "Pixel 8" results beside "Samsung Galaxy S25 Connected", because a phone already auto-scanned is not scanned again after it is re-approved.
 - **Also seen in the installed app:** with the real S25+ disconnected, it said "No phone" but still showed 98%, its voltage and "Charging", with Save PDF working.
 - **Steps (simulated):** scan A, unplug it, plug in B without approving USB debugging, look at Overview.
@@ -29,6 +31,7 @@ Testing itself changed no app code. Bugs 1 to 6, 10, 11 and 14 were fixed afterw
 
 ### 3. A failed or interrupted scan counts as a success and replaces a good saved report
 - **Fixed:** an incomplete scan is an error, nothing is saved and the old report is kept.
+- **Checked (simulated):** an empty reply, a dropped connection and a phone that stops answering (the app gives up after about 12 seconds). Unit test `cut_off_scans_are_errors`.
 - **What happens:** if the cable drops, the phone returns nothing or the read times out, the app saves an N/A report, adds a CSV row, and overwrites that phone's earlier good TXT.
 - **Steps (simulated):** scan normally, then scan again with the connection dropping partway.
 - **Should:** say the scan failed and keep the old file.
@@ -37,7 +40,8 @@ Testing itself changed no app code. Bugs 1 to 6, 10, 11 and 14 were fixed afterw
 - **Fix:** check for an end marker and the key battery fields before saving.
 
 ### 4. Two phones of the same model overwrite each other's TXT
-- **Fixed:** the file name ends with the last 6 characters of the serial. An old-style file of the same phone is taken over on its next scan. Suggested PDF names still leave out the serial; Windows asks before replacing a PDF.
+- **Fixed:** the file name ends with up to 6 characters of the serial, never more than half of it. The S25+ is now filed as "Galaxy_S25_Plus". An old-style file of the same phone is renamed on its next scan; other old files are left as they are. Suggested PDF names still leave out the serial; Windows asks before replacing a PDF.
+- **Checked (simulated):** two S25+ with the same label, an S25 beside an S25+, a very short serial, and an old-style file. All are in the Master Log. Unit tests `same_model_phones_get_their_own_report_file` and `old_report_is_taken_over_only_by_its_own_phone`.
 - **What happens:** with the same or no label, the second phone's TXT replaces the first, which also vanishes from the Master Log TXT. The CSV keeps both.
 - **Steps (simulated):** scan two phones of one model with no label.
 - **Should:** one file per phone.
@@ -48,6 +52,7 @@ Testing itself changed no app code. Bugs 1 to 6, 10, 11 and 14 were fixed afterw
 
 ### 5. The label carries over to the next customer, and auto-scan ignores it
 - **Fixed:** each phone keeps its own label for the session, the box clears for a new phone, and automatic scans use it. A label typed after a scan is in the PDF, but reaches the TXT and CSV only with the next scan.
+- **Checked (simulated):** label cleared for the next phone, restored when the first returns, and used by auto-scan. Same unit test as bug 2.
 - **What happens:** "Anna ticket 12" typed for phone A prints on phone B's PDF. Auto-scan files are saved under "Default" whatever is typed.
 - **Steps (simulated):** type a label, swap phones, save the PDF.
 - **Should:** clear the label when the phone changes, and use it when it is typed.
@@ -57,6 +62,7 @@ Testing itself changed no app code. Bugs 1 to 6, 10, 11 and 14 were fixed afterw
 
 ### 6. Status and error messages are never shown
 - **Fixed:** a status line at the bottom of every screen, errors in red, and a working progress bar and Cancel for slow scans.
+- **Checked (simulated):** a slow scan, Cancel, a scan from Settings with no phone, and window sizes from 100% to 130% font. Unit test `page_has_the_elements_that_show_messages`.
 - **What happens:** messages such as "Scanning...", "Error: No ADB device found..." and "No CSV scans saved yet." go to a screen element that does not exist. The progress bar and Cancel never appear, and Cancel would do nothing. A stuck scan showed nothing for about 12 seconds.
 - **Steps:** with no phone, start a scan from Settings. Nothing appears there (the Log does show the failure).
 - **Should:** show a visible message on every screen.
