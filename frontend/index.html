@@ -673,8 +673,7 @@
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 9px;
-    flex: 1;
-    min-height: 0;
+    flex: 1 0 auto; /* never shorter than its rows: the page scrolls instead */
   }
 
   .tbl-card {
@@ -1380,10 +1379,36 @@
     color: var(--fg-muted);
   }
 
+  .statusbar {
+    flex-shrink: 0;
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    min-height: 26px;
+    padding: 3px 16px;
+    background: var(--bg-bar);
+    border-top: 1px solid var(--border);
+    font-size: 11.5px;
+    color: var(--fg-muted);
+  }
+  #statusText { flex: 1; min-width: 0; }
+  #statusText.err { color: var(--red); font-weight: 600; }
+
+  .ov-note {
+    background: var(--amber-soft);
+    border: 1px solid var(--amber-border);
+    border-radius: 4px;
+    padding: 7px 14px;
+    font-size: 12px;
+    color: var(--fg-title);
+  }
+
   .prog-wrap { display: none; align-items: center; gap: 8px; }
   .prog-wrap.visible { display: flex; }
+  .prog-wrap.visible .prog-fill { animation: progSlide 1.2s linear infinite; }
+  @keyframes progSlide { from { transform: translateX(-100%); } to { transform: translateX(300%); } }
   .prog-bar { width: 110px; height: 6px; background: #2d2d30; border-radius: 99px; overflow: hidden; }
-  .prog-fill { height: 100%; width: 0%; background: var(--blue); transition: width 0.2s ease; }
+  .prog-fill { height: 100%; width: 35%; background: var(--blue); }
 
   /* Startup loading screen (blocks clicks until WebView2 + ADB finish initializing) */
   .boot-overlay {
@@ -1487,10 +1512,6 @@
       <button class="nav-tab" data-tab="settings">Settings</button>
     </nav>
     <div class="top-right">
-      <div id="progWrap" class="prog-wrap">
-        <div class="prog-bar"><div id="progFill" class="prog-fill"></div></div>
-        <button class="btn" style="padding:2px 8px;font-size:11px" onclick="pyCall('cancel_scan')">Cancel</button>
-      </div>
       <button id="updateBadge" class="update-badge" onclick="switchTab('settings')">Update Available</button>
       <button id="refreshBtn" class="btn" onclick="pyCall('refresh_devices')">Refresh</button>
       <div class="conn-badge">
@@ -1515,7 +1536,7 @@
           <div id="deviceTitle" class="device-title">No Phone Connected</div>
           <div class="label-row">
             <span>Label:</span>
-            <input id="labelInput" class="input-flat label-input" type="text" value="" autocomplete="off">
+            <input id="labelInput" class="input-flat label-input" type="text" value="" autocomplete="off" oninput="pyCall('set_label', this.value)">
             <select id="devSelect" class="dev-select" onchange="onDeviceSelected()"></select>
             <button id="ovPdfBtn" class="btn btn-primary" onclick="savePdfReport(this, false)" disabled>Save PDF</button>
           </div>
@@ -1527,6 +1548,8 @@
           <div class="hm-item"><span class="hm-k">Status</span><span id="chipStatus" class="hm-v">-</span></div>
         </div>
       </div>
+
+      <div id="ovNote" class="ov-note" role="status" hidden></div>
 
       <div class="card">
         <div class="bar-head">
@@ -1975,7 +1998,13 @@
     </section>
   </main>
 
-
+  <footer class="statusbar">
+    <span id="statusText" role="status"></span>
+    <div id="progWrap" class="prog-wrap">
+      <div class="prog-bar"><div class="prog-fill"></div></div>
+      <button class="btn" style="padding:2px 8px;font-size:11px" onclick="pyCall('cancel_scan')">Cancel</button>
+    </div>
+  </footer>
 </div>
 
 <!-- One-page PDF report, filled by fillPdfReport() and only visible when printing -->
@@ -2016,6 +2045,21 @@
   let liveUserStopped = false;   // user pressed Stop Live; don't auto-restart
   let liveDevice = "";           // phone the live data belongs to
 
+  let overviewStale = false;     // the phone behind Overview is not connected now
+  let overviewFromFile = false;  // Overview shows a bug report file, not a phone
+  let lastErrorAt = 0;
+  let busyTimer = null;
+
+  // Bottom line of the window. Live chatter must not wipe out a fresh error.
+  function showStatus(msg, minor) {
+    if (minor && Date.now() - lastErrorAt < 10000) return;
+    const el = document.getElementById("statusText");
+    const isErr = String(msg).startsWith("Error");
+    lastErrorAt = isErr ? Date.now() : 0;
+    el.textContent = msg;
+    el.classList.toggle("err", isErr);
+  }
+
   // Start Live by itself as soon as an authorized phone is connected.
   function autoStartLive(selected, connected) {
     if (!connected) {
@@ -2052,7 +2096,7 @@
       liveTimerId = null;
     }
     updateLiveButtons();
-    if (statusMsg) { const st = document.getElementById("statusText"); if (st) st.textContent = statusMsg; }
+    if (statusMsg) showStatus(statusMsg, true);
     if (activeTab === "live" || activeTab === "performance") requestAnimationFrame(drawLiveCharts);
   }
 
@@ -2077,7 +2121,7 @@
       } else {
         liveFailCount += 1;
         if (res && res.no_device) {
-          stopLive("Connect a phone first to start Live monitor");
+          stopLive(liveSamples.length ? "Phone disconnected, Live monitor stopped" : "Connect a phone first to start Live monitor");
           return;
         }
         if (liveFailCount >= 3) {
@@ -2113,7 +2157,7 @@
     liveFailCount = 0;
     liveStartMs = Date.now();
     updateLiveButtons();
-    { const st = document.getElementById("statusText"); if (st) st.textContent = `Live streaming (${liveIntervalSec}s)`; }
+    showStatus(`Live streaming (${liveIntervalSec}s)`, true);
     if (activeTab === "live" || activeTab === "performance") requestAnimationFrame(drawLiveCharts);
     liveGen += 1;
     liveTick(liveGen);
@@ -2130,7 +2174,7 @@
       if (b) b.classList.toggle("active", sec === n);
     });
     if (liveActive) {
-      { const st = document.getElementById("statusText"); if (st) st.textContent = `Live streaming (${liveIntervalSec}s)`; }
+      showStatus(`Live streaming (${liveIntervalSec}s)`, true);
     }
   }
 
@@ -2480,7 +2524,8 @@
   }
 
   const TAURI_ARG_MAP = {
-    start_scan: (a) => ({ strategy: a[0] || "fast_adb", userLabelInput: a[1] || "", phoneChoice: a[2] || "" }),
+    start_scan: (a) => ({ strategy: a[0] || "fast_adb", phoneChoice: a[1] || "" }),
+    set_label: (a) => ({ label: a[0] || "" }),
     select_device: (a) => ({ name: a[0] || "" }),
     update_setting: (a) => ({ key: a[0] || "", value: a[1] }),
     select_history_report: (a) => ({ plainText: a[0] || "", key: a[1] || "" }),
@@ -2505,9 +2550,8 @@
   }
 
   function doScan(strategy) {
-    const label = document.getElementById("labelInput").value || "";
     const dev = document.getElementById("devSelect").value || "";
-    pyCall("start_scan", strategy, label, dev);
+    pyCall("start_scan", strategy, dev);
   }
 
   function onDeviceSelected() {
@@ -2806,7 +2850,7 @@
   window.__sb = {
     init(cfg) {
       renderStructuredLog(cfg.welcome || "");
-      { const st = document.getElementById("statusText"); if (st) st.textContent = cfg.status || "Ready"; }
+      showStatus(cfg.status || "Ready");
       if (cfg.has_pdf) document.getElementById("pdfBtn").style.display = "inline-flex";
       if (cfg.settings) applySettingsUI(cfg.settings);
     },
@@ -2903,7 +2947,8 @@
       }
       document.getElementById("lvEtaTxt").textContent = d.eta_text || "-";
 
-      // Also live-update Overview telemetry fields seamlessly!
+      // Also live-update Overview, if it shows this same phone
+      if (!overviewStale && !overviewFromFile) {
       if (d.temp_c !== null && d.temp_c !== undefined) {
         const tStr = fmtLiveTemp(d.temp_c);
         document.getElementById("chipTemp").textContent = tStr;
@@ -2936,6 +2981,7 @@
         else if (d.charge_counter_mah) parts.push(`${d.charge_counter_mah} mAh`);
         if (d.power_w !== null && d.power_w !== undefined) parts.push(fmtWatts(d.power_w));
         document.getElementById("batBarTitle").textContent = parts.length ? `Battery Level: ${parts.join(" | ")}` : "Battery Level";
+      }
       }
 
       if (activeTab === "live" || activeTab === "performance") requestAnimationFrame(drawLiveCharts);
@@ -2985,20 +3031,16 @@
       }
     },
     setStatus(msg) {
-      { const st = document.getElementById("statusText"); if (st) st.textContent = msg; }
+      showStatus(msg);
     },
     setBusy(busy) {
+      // Most scans take under half a second: only show progress for slow ones
+      clearTimeout(busyTimer);
+      const wrap = document.getElementById("progWrap");
+      if (busy) busyTimer = setTimeout(() => wrap.classList.add("visible"), 500);
+      else wrap.classList.remove("visible");
       document.getElementById("scanBtn").disabled = busy;
       document.getElementById("refreshBtn").disabled = busy;
-    },
-    setProgress(visible, pct, msg) {
-      const wrap = document.getElementById("progWrap");
-      if (wrap) wrap.classList.toggle("visible", !!visible);
-      if (visible) {
-        const pf = document.getElementById("progFill");
-        if (pf) pf.style.width = Math.max(0, Math.min(100, pct || 0)) + "%";
-        if (msg) { const st = document.getElementById("statusText"); if (st) st.textContent = msg; }
-      }
     },
     setDevices(names, selected, connText, stateClass) {
       const dot = document.getElementById("connDot");
@@ -3023,6 +3065,28 @@
       const connected = stateClass === "ok" && !!selected && names.length > 0
         && !selected.includes("[Tap Allow");   // unauthorized: nothing to read yet
       autoStartLive(selected, connected);
+    },
+    setLabel(text) {
+      document.getElementById("labelInput").value = text;
+    },
+    overviewNote(text, stale) {
+      const el = document.getElementById("ovNote");
+      el.textContent = text;
+      el.hidden = !text;
+      overviewStale = !!stale;
+      if (stale) ["chipStatus", "kvStatus"].forEach(id => { document.getElementById(id).textContent = "Disconnected"; });
+    },
+    // Another phone, or none: show nothing rather than the last phone's result
+    clearOverview(title, note) {
+      window.__sb.overviewNote(note, false);
+      window.__sb.updateOverview({
+        health_big: "-", health_color: "var(--fg-muted)", grade_text: "Battery Health", device_title: title,
+        chip_soh: "-", chip_temp: "-", chip_volt: "-", chip_status: "-",
+        bat_bar_title: "Battery Level: -", bat_pct: 0, st_bar_title: "Storage: -", st_bar_sub: "", st_pct: 0,
+        kv_soh: "-", kv_cycles: "-", kv_cap: "-", kv_volt: "-", kv_temp: "-", kv_status: "-",
+        kv_model: "-", kv_os: "-", kv_patch: "-", kv_ram: "-"
+      });
+      document.getElementById("ovPdfBtn").disabled = true;
     },
     setLabelIfEmpty(owner) {
       const inp = document.getElementById("labelInput");
@@ -3056,6 +3120,7 @@
     },
     updateOverview(d) {
       document.getElementById("ovPdfBtn").disabled = false;
+      overviewFromFile = !!d.from_file;
       const hb = document.getElementById("healthBig");
       hb.textContent = d.health_big;
       hb.style.color = d.health_color;
@@ -3068,7 +3133,7 @@
       document.getElementById("chipSoh").textContent = d.chip_soh;
       document.getElementById("chipTemp").textContent = d.chip_temp;
       document.getElementById("chipVolt").textContent = d.chip_volt;
-      document.getElementById("chipStatus").textContent = d.chip_status;
+      document.getElementById("chipStatus").textContent = overviewStale ? "Disconnected" : d.chip_status;
 
       document.getElementById("batBarTitle").textContent = d.bat_bar_title;
       const bf = document.getElementById("batBarFill");
@@ -3093,7 +3158,7 @@
       document.getElementById("kvCap").textContent = d.kv_cap;
       document.getElementById("kvVolt").textContent = d.kv_volt;
       document.getElementById("kvTemp").textContent = d.kv_temp;
-      document.getElementById("kvStatus").textContent = d.kv_status;
+      document.getElementById("kvStatus").textContent = overviewStale ? "Disconnected" : d.kv_status;
 
       document.getElementById("kvModel").textContent = d.kv_model;
       document.getElementById("kvFirmware").textContent = d.stat_firmware || "-";

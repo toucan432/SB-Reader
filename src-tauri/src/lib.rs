@@ -69,47 +69,119 @@ struct InnerState {
     prev_usb_serials: HashSet<String>,
     user_pinned_wifi: bool,
     latest_update: Option<updater::UpdateInfo>,
+    /// Phone (or log file) that Overview and the Label box belong to now
+    shown: Option<String>,
+    /// What the Label box says, and what it said for each phone this session
+    label_box: String,
+    labels: HashMap<String, String>,
+    /// Why the shown phone has no result, when its scan failed or was cancelled
+    scan_error: Option<String>,
+    /// Counts scans, so one that was cancelled is ignored when it returns
+    scan_seq: u64,
+}
+
+/// `InnerState::shown` while Overview shows a bug report file instead of a phone
+const LOG_FILE: &str = "log file";
+
+fn phone_key(serial: &str, hw_serial: &str) -> String {
+    let id = if hw_serial.is_empty() { serial } else { hw_serial };
+    id.to_lowercase()
+}
+
+impl InnerState {
+    fn new(settings: Settings) -> Self {
+        Self {
+            settings,
+            last_user_dir: None,
+            last_report_text: String::new(),
+            last_parsed: None,
+            overview_scan: None,
+            log_scan: None,
+            history_scans: HashMap::new(),
+            detected_devices: HashMap::new(),
+            device_order: Vec::new(),
+            selected_device: String::new(),
+            last_auto_scanned_serial: None,
+            detecting: false,
+            scanning: false,
+            tracker_started: false,
+            live_prev_cpu: None,
+            live_cc_anchor: None,
+            live_ua_serials: HashSet::new(),
+            device_cache: HashMap::new(),
+            last_raw_devices: None,
+            prev_usb_serials: HashSet::new(),
+            user_pinned_wifi: false,
+            latest_update: None,
+            shown: None,
+            label_box: String::new(),
+            labels: HashMap::new(),
+            scan_error: None,
+            scan_seq: 0,
+        }
+    }
+
+    fn is_showing(&self, dev: &AdbDevice) -> bool {
+        // An unapproved phone only has its USB serial, so check both
+        self.shown.as_deref().is_some_and(|s| {
+            s == phone_key(&dev.serial, &dev.hw_serial) || s == dev.serial.to_lowercase()
+        })
+    }
+
+    /// Hands Overview and the Label box over to another phone or file, so one
+    /// customer's result or label is never left standing for the next.
+    /// Returns true when it changed hands.
+    fn show(&mut self, key: &str) -> bool {
+        match self.shown.replace(key.to_string()) {
+            Some(prev) if prev == key => false,
+            // Nothing was shown yet: a label typed beforehand is for this phone
+            None => {
+                self.labels.insert(key.to_string(), self.label_box.clone());
+                false
+            }
+            Some(_) => {
+                self.label_box = self.labels.get(key).cloned().unwrap_or_default();
+                self.overview_scan = None;
+                self.last_parsed = None;
+                self.scan_error = None;
+                true
+            }
+        }
+    }
+
+    fn show_phone(&mut self, dev: &AdbDevice) -> bool {
+        let key = phone_key(&dev.serial, &dev.hw_serial);
+        if self.is_showing(dev) && self.shown.as_deref() != Some(key.as_str()) {
+            // Same phone, now approved and reporting its own serial
+            self.labels.insert(key.clone(), self.label_box.clone());
+            self.shown = Some(key);
+            return false;
+        }
+        self.show(&key)
+    }
+
+    /// Label for a scan of this phone, also when another phone is on screen
+    fn label_for(&self, key: &str) -> String {
+        match self.shown.as_deref() {
+            Some(s) if s != key => self.labels.get(key).cloned().unwrap_or_default(),
+            _ => self.label_box.clone(),
+        }
+    }
 }
 
 pub struct AppState {
     inner: Arc<Mutex<InnerState>>,
     adb_stop: Arc<AtomicBool>,
     qr_stop: Arc<Mutex<Arc<AtomicBool>>>,
-    cancel_scan: Arc<AtomicBool>,
     qr_seq: AtomicU64,
 }
 
 impl AppState {
     pub fn new() -> Self {
-        let settings = load_settings();
         Self {
-            inner: Arc::new(Mutex::new(InnerState {
-                settings,
-                last_user_dir: None,
-                last_report_text: String::new(),
-                last_parsed: None,
-                overview_scan: None,
-                log_scan: None,
-                history_scans: HashMap::new(),
-                detected_devices: HashMap::new(),
-                device_order: Vec::new(),
-                selected_device: String::new(),
-                last_auto_scanned_serial: None,
-                detecting: false,
-                scanning: false,
-                tracker_started: false,
-                live_prev_cpu: None,
-                live_cc_anchor: None,
-                live_ua_serials: HashSet::new(),
-                device_cache: HashMap::new(),
-                last_raw_devices: None,
-                prev_usb_serials: HashSet::new(),
-                user_pinned_wifi: false,
-                latest_update: None,
-            })),
+            inner: Arc::new(Mutex::new(InnerState::new(load_settings()))),
             adb_stop: Arc::new(AtomicBool::new(false)),
             qr_stop: Arc::new(Mutex::new(Arc::new(AtomicBool::new(false)))),
-            cancel_scan: Arc::new(AtomicBool::new(false)),
             qr_seq: AtomicU64::new(1),
         }
     }
@@ -130,6 +202,44 @@ impl AppState {
 
 fn emit_ui(app: &AppHandle, fn_name: &str, args: Vec<Value>) {
     let _ = app.emit("sb-event", json!([fn_name, args]));
+}
+
+/// Message above the Overview results. `stale` = the phone they came from is
+/// not connected (or not approved) any more.
+fn emit_note(app: &AppHandle, text: &str, stale: bool) {
+    emit_ui(app, "overviewNote", vec![json!(text), json!(stale)]);
+}
+
+fn conn_text(dev: &AdbDevice) -> (String, &'static str) {
+    if dev.authorized {
+        (format!("{} Connected", dev.name), "ok")
+    } else {
+        ("Unlock the phone and tap Allow".to_string(), "warn")
+    }
+}
+
+const ASK_ALLOW: &str = "Unlock the phone and tap Allow on the USB debugging prompt.";
+
+fn earlier_result(why: &str, scan: &SavedScan) -> String {
+    format!("{} These results are from its scan on {}.", why, scan.scanned_at.format("%-d %b at %H:%M"))
+}
+
+/// Report file for one phone. The serial keeps two phones of the same model
+/// and label apart; a log file gets its own name each time.
+fn txt_file_name(label: &str, model: &str, parsed: &Telemetry, is_file: bool) -> String {
+    let serial: Vec<char> = parsed
+        .meid_or_serial
+        .as_deref()
+        .unwrap_or("")
+        .chars()
+        .filter(|c| c.is_ascii_alphanumeric())
+        .collect();
+    let id = if is_file || serial.is_empty() {
+        Local::now().format("%Y%m%d_%H%M%S").to_string()
+    } else {
+        serial[serial.len().saturating_sub(6)..].iter().collect()
+    };
+    format!("SB_Reader_{}_{}_{}.txt", sanitize_filename(label), sanitize_filename(model), id)
 }
 
 fn apply_window_theme(app: &AppHandle, color_mode: &str) {
@@ -349,6 +459,8 @@ fn build_overview_payload(phone_name: &str, t: &Telemetry, temp_unit: &str) -> V
     };
 
     json!({
+        // A bug report file must not be mixed with the connected phone's live readings
+        "from_file": t.scan_mode == "Local Archive",
         "health_big": h_big,
         "health_color": h_col,
         "grade_text": "Battery Health",
@@ -385,52 +497,37 @@ fn build_overview_payload(phone_name: &str, t: &Telemetry, temp_unit: &str) -> V
     })
 }
 
+/// `adb_serial` is empty for a bug report file. `key` is the phone's `phone_key`.
 fn save_and_push_scan(
     app: &AppHandle,
     inner_arc: &Arc<Mutex<InnerState>>,
-    user_label: &str,
+    seq: u64,
     phone_name: &str,
     adb_serial: &str,
+    key: &str,
     parsed: Telemetry,
 ) {
-    let (projects_dir, temp_unit, names, active_lbl, n_devs) = {
-        let mut st = inner_arc.lock().unwrap();
-        st.scanning = false;
-        st.last_parsed = Some((phone_name.to_string(), parsed.clone()));
-        let active = if !st.selected_device.is_empty() {
-            st.selected_device.clone()
+    let is_file = adb_serial.is_empty();
+    let (projects_dir, temp_unit, n_devs, user_label) = {
+        let st = inner_arc.lock().unwrap();
+        if st.scan_seq != seq {
+            return; // cancelled
+        }
+        let user_label = if !is_file {
+            infer_user_label(phone_name, &st.label_for(key))
+        } else if st.shown.is_none() {
+            infer_user_label("", &st.label_box)
         } else {
-            parsed
-                .marketing_name
-                .clone()
-                .unwrap_or_else(|| phone_name.to_string())
+            infer_user_label("", "") // the box belongs to the phone on screen
         };
         (
             PathBuf::from(&st.settings.projects_dir),
             st.settings.temp_unit.clone(),
-            st.device_order.clone(),
-            active,
             st.detected_devices.len().max(1),
+            user_label,
         )
     };
-
-    emit_ui(app, "setBusy", vec![json!(false)]);
-    emit_ui(app, "setProgress", vec![json!(false), json!(0), json!("")]);
-    emit_ui(
-        app,
-        "updateOverview",
-        vec![build_overview_payload(phone_name, &parsed, &temp_unit)],
-    );
-    emit_ui(
-        app,
-        "setDevices",
-        vec![
-            json!(names),
-            json!(active_lbl),
-            json!(format!("{} Connected", active_lbl)),
-            json!("ok"),
-        ],
-    );
+    let user_label = user_label.as_str();
 
     let user_dir = projects_dir.join(format!(
         "User_{}_{}",
@@ -441,21 +538,38 @@ fn save_and_push_scan(
 
     let scanned_at = Local::now();
     let report = format_diagnostic_report(user_label, phone_name, &parsed);
-    let model_slug = sanitize_filename(
-        parsed
-            .marketing_name
-            .as_deref()
-            .or(parsed.model_number.as_deref())
-            .unwrap_or("Device"),
-    );
-    let report_file = user_dir.join(format!(
-        "SB_Reader_{}_{}.txt",
-        sanitize_filename(user_label),
-        model_slug
-    ));
+    let model = parsed
+        .marketing_name
+        .as_deref()
+        .or(parsed.model_number.as_deref())
+        .unwrap_or("Device");
+    let report_file = user_dir.join(txt_file_name(user_label, model, &parsed, is_file));
+    // Up to 5.7.1 the name had no serial. Take over this phone's old file, so
+    // the Master Log does not list the phone twice.
+    if let (false, Some(serial)) = (is_file, parsed.meid_or_serial.as_deref()) {
+        let old = user_dir.join(format!(
+            "SB_Reader_{}_{}.txt",
+            sanitize_filename(user_label),
+            sanitize_filename(model)
+        ));
+        let row = format_row("Serial", serial);
+        if !report_file.exists()
+            && fs::read_to_string(&old).is_ok_and(|txt| txt.lines().any(|l| l == row))
+        {
+            let _ = fs::rename(&old, &report_file);
+        }
+    }
     let saved = fs::write(&report_file, &report);
+    let status = match &saved {
+        Ok(()) => format!("Scan saved | Devices: {} | SB-Reader {}", n_devs, APP_VERSION),
+        Err(e) => format!(
+            "Error: the scan was read but could not be saved to {} ({}). Check the output folder in Settings.",
+            user_dir.to_string_lossy(),
+            e
+        ),
+    };
 
-    let full_log = match saved {
+    let full_log = match &saved {
         Ok(()) => format!("{}\n\n[Saved] {}", report, report_file.to_string_lossy()),
         Err(e) => format!("{}\n\n[Not saved] {}: {}", report, report_file.to_string_lossy(), e),
     };
@@ -480,8 +594,16 @@ fn save_and_push_scan(
         "plain": report,
     });
 
-    {
+    let on_screen = {
         let mut st = inner_arc.lock().unwrap();
+        st.scanning = false;
+        // The user may have moved on to another phone while this one was read
+        let on_screen = is_file
+            || st.selected_device.is_empty()
+            || st
+                .detected_devices
+                .get(&st.selected_device)
+                .is_some_and(|d| d.serial == adb_serial);
         let scan = Arc::new(SavedScan {
             label: user_label.to_string(),
             phone_name: phone_name.to_string(),
@@ -489,44 +611,53 @@ fn save_and_push_scan(
             scanned_at,
             dir: user_dir.clone(),
         });
-        st.overview_scan = Some(Arc::clone(&scan));
+        if on_screen {
+            let first = st.shown.is_none();
+            st.show(key);
+            if is_file && !first {
+                st.label_box.clear(); // another file, another customer
+            }
+            st.scan_error = None;
+            st.last_parsed = Some((phone_name.to_string(), parsed.clone()));
+            st.overview_scan = Some(Arc::clone(&scan));
+        } else {
+            // Lets the fallback poller pick up the phone selected meanwhile
+            st.last_raw_devices = None;
+        }
         st.log_scan = Some(Arc::clone(&scan));
         st.history_scans.insert(dev_key, Arc::clone(&scan));
         st.last_user_dir = Some(user_dir);
         st.last_report_text = report.clone();
-        let entry = CachedScan {
-            phone_name: phone_name.to_string(),
-            parsed: parsed.clone(),
-            report,
-            full_log: full_log.clone(),
-            scan,
-        };
-        if !adb_serial.is_empty() {
+        if !is_file {
+            let entry = CachedScan {
+                phone_name: phone_name.to_string(),
+                parsed: parsed.clone(),
+                report,
+                full_log: full_log.clone(),
+                scan,
+            };
             st.device_cache.insert(adb_serial.to_string(), entry.clone());
+            st.device_cache.insert(key.to_string(), entry);
         }
-        if let Some(hw_ser) = parsed.meid_or_serial.as_deref() {
-            if !hw_ser.is_empty() {
-                st.device_cache.insert(hw_ser.to_string(), entry.clone());
-            }
-        }
-        if !st.selected_device.is_empty() {
-            let key = st.selected_device.clone();
-            st.device_cache.insert(key, entry);
-        }
-    }
+        on_screen.then(|| st.label_box.clone())
+    };
 
+    emit_ui(app, "setBusy", vec![json!(false)]);
+    if let Some(label) = on_screen {
+        emit_ui(app, "setLabel", vec![json!(label)]);
+        emit_note(app, "", false);
+        emit_ui(
+            app,
+            "updateOverview",
+            vec![build_overview_payload(phone_name, &parsed, &temp_unit)],
+        );
+    }
     emit_ui(app, "setLog", vec![json!(full_log), hist_entry]);
-    emit_ui(
-        app,
-        "setStatus",
-        vec![json!(format!(
-            "Saved | Connected via ADB | Devices: {} | SB-Reader {}",
-            n_devs, APP_VERSION
-        ))],
-    );
+    emit_ui(app, "setStatus", vec![json!(status)]);
 
     // Background Master TXT + CSV update
     let label_owned = user_label.to_string();
+    let app_bg = app.clone();
     std::thread::spawn(move || {
         let _ = fs::create_dir_all(&projects_dir);
         let mut all_reports = Vec::new();
@@ -573,37 +704,38 @@ fn save_and_push_scan(
                 format!("{}\n", all_reports.join("\n\n")),
             );
         }
-        let _ = append_csv_master_log(
+        let added = append_csv_master_log(
             &projects_dir.join("SB_Reader_Master_Log.csv"),
             &label_owned,
             &parsed,
         );
+        if added.is_err() && saved.is_ok() {
+            emit_ui(
+                &app_bg,
+                "setStatus",
+                vec![json!("Error: this scan is not in the Master Log CSV. Close the CSV if it is open in Excel, then scan again.")],
+            );
+        }
     });
 }
 
-fn spawn_scan(
-    app: AppHandle,
-    inner_arc: Arc<Mutex<InnerState>>,
-    cancel_flag: Arc<AtomicBool>,
-    user_label_input: String,
-    phone_choice: String,
-) {
-    let (_phone_name, target_dev) = {
+fn spawn_scan(app: AppHandle, inner_arc: Arc<Mutex<InnerState>>, phone_choice: String) {
+    let (target_dev, seq) = {
         let mut st = inner_arc.lock().unwrap();
         if st.scanning {
             return;
         }
         st.scanning = true;
+        st.scan_seq += 1;
+        st.scan_error = None;
         let pname = if !phone_choice.trim().is_empty() {
             phone_choice.trim().to_string()
         } else {
             st.selected_device.clone()
         };
-        let tdev = st.detected_devices.get(&pname).cloned();
-        (pname, tdev)
+        (st.detected_devices.get(&pname).cloned(), st.scan_seq)
     };
 
-    cancel_flag.store(false, Ordering::Relaxed);
     emit_ui(&app, "setBusy", vec![json!(true)]);
     emit_ui(&app, "setStatus", vec![json!("Scanning...")]);
 
@@ -615,15 +747,37 @@ fn spawn_scan(
             .unwrap_or("");
         match scan_device_fast_adb(&sock, serial, target_dev.as_ref()) {
             Ok((actual_phone, dev_serial, parsed)) => {
-                let final_user = infer_user_label(&actual_phone, &user_label_input);
-                save_and_push_scan(&app, &inner_arc, &final_user, &actual_phone, &dev_serial, parsed);
+                let key = match target_dev.as_ref() {
+                    Some(d) => phone_key(&d.serial, &d.hw_serial),
+                    None => phone_key(&dev_serial, parsed.meid_or_serial.as_deref().unwrap_or("")),
+                };
+                save_and_push_scan(&app, &inner_arc, seq, &actual_phone, &dev_serial, &key, parsed);
             }
             Err(msg) => {
-                if let Ok(mut st) = inner_arc.lock() {
+                let note = {
+                    let mut st = inner_arc.lock().unwrap();
+                    if st.scan_seq != seq {
+                        return; // cancelled
+                    }
                     st.scanning = false;
-                }
+                    // Refresh, or plugging the phone in again, retries the scan
+                    st.last_auto_scanned_serial = None;
+                    st.last_report_text.clear();
+                    st.log_scan = None;
+                    if target_dev.as_ref().is_some_and(|d| !st.is_showing(d)) {
+                        None // another phone is on screen by now
+                    } else if let Some(scan) = st.overview_scan.as_ref() {
+                        Some(earlier_result(&format!("The last scan failed: {}", msg), scan))
+                    } else {
+                        let why = format!("Scan failed: {}", msg);
+                        st.scan_error = Some(why.clone());
+                        Some(why)
+                    }
+                };
                 emit_ui(&app, "setBusy", vec![json!(false)]);
-                emit_ui(&app, "setProgress", vec![json!(false), json!(0), json!("")]);
+                if let Some(text) = note {
+                    emit_note(&app, &text, false);
+                }
                 emit_ui(&app, "setStatus", vec![json!(format!("Error: {}", msg))]);
                 let log = format!(
                     "SCAN FAILED\n{}\n{}",
@@ -639,7 +793,6 @@ fn spawn_scan(
 fn do_refresh_devices(
     app: AppHandle,
     inner_arc: Arc<Mutex<InnerState>>,
-    cancel_flag: Arc<AtomicBool>,
     silent: bool,
     raw_override: Option<String>,
 ) {
@@ -663,7 +816,7 @@ fn do_refresh_devices(
         let sock = AdbSocketClient::new();
         let devs = detect_adb_devices(&sock, raw_override.as_deref());
 
-        let (names, selected, cur_dev, should_autoscan, auto_switch) = {
+        let (names, selected, cur_dev, should_autoscan, auto_switch, overview_ui) = {
             let mut st = inner_arc.lock().unwrap();
             st.detecting = false;
             let prev_serial = st
@@ -699,7 +852,16 @@ fn do_refresh_devices(
                 st.last_auto_scanned_serial = None;
                 st.selected_device.clear();
                 st.user_pinned_wifi = false;
-                (Vec::new(), String::new(), None, false, false)
+                let ui = match st.overview_scan.as_ref() {
+                    _ if st.shown.as_deref() == Some(LOG_FILE) => Vec::new(),
+                    // Kept on screen, so a report can still be saved after unplugging
+                    Some(scan) => vec![(
+                        "overviewNote",
+                        vec![json!(earlier_result("Phone disconnected.", scan)), json!(true)],
+                    )],
+                    None => vec![("clearOverview", vec![json!("No Phone Connected"), json!("")])],
+                };
+                (Vec::new(), String::new(), None, false, false, ui)
             } else {
                 if let Some(usb_name) = newly_plugged_usb {
                     st.selected_device = usb_name;
@@ -733,14 +895,44 @@ fn do_refresh_devices(
                     }
                 }
                 let mut do_auto = false;
+                let mut ui = Vec::new();
                 if let Some(ref c) = cur {
+                    // A log file stays on screen until a different phone comes along
+                    let keep_file = st.shown.as_deref() == Some(LOG_FILE)
+                        && prev_serial.as_deref() == Some(c.serial.as_str());
+                    if !keep_file && st.show_phone(c) {
+                        ui.push(("clearLive", vec![]));
+                        ui.push(("setLabel", vec![json!(st.label_box)]));
+                    }
+                    let unread = st.overview_scan.is_none() && (st.scan_error.is_none() || !silent);
                     if st.settings.auto_scan
                         && !st.scanning
                         && c.authorized
-                        && st.last_auto_scanned_serial.as_deref() != Some(c.serial.as_str())
+                        && (unread || st.last_auto_scanned_serial.as_deref() != Some(c.serial.as_str()))
                     {
                         st.last_auto_scanned_serial = Some(c.serial.clone());
                         do_auto = true;
+                    }
+                    if !keep_file {
+                        ui.push(match (st.overview_scan.as_ref(), c.authorized) {
+                            (Some(_), true) => ("overviewNote", vec![json!(""), json!(false)]),
+                            (Some(scan), false) => (
+                                "overviewNote",
+                                vec![json!(earlier_result(ASK_ALLOW, scan)), json!(true)],
+                            ),
+                            (None, false) => (
+                                "clearOverview",
+                                vec![json!("Phone waiting for approval"), json!(ASK_ALLOW)],
+                            ),
+                            (None, true) => {
+                                let note = if do_auto {
+                                    ""
+                                } else {
+                                    st.scan_error.as_deref().unwrap_or("This phone has not been scanned yet.")
+                                };
+                                ("clearOverview", vec![json!(c.name), json!(note)])
+                            }
+                        });
                     }
                 }
                 (
@@ -749,22 +941,22 @@ fn do_refresh_devices(
                     cur,
                     do_auto,
                     st.settings.auto_switch_overview,
+                    ui,
                 )
             }
         };
 
-        if !names.is_empty() {
+        for (name, args) in overview_ui {
+            emit_ui(&app, name, args);
+        }
+        if let Some(cur) = cur_dev {
             // A phone that hasn't accepted the USB debugging prompt is attached but can't be read
-            let authorized = cur_dev.as_ref().map(|d| d.authorized).unwrap_or(true);
-            let (conn_text, conn_state) = if authorized {
-                (format!("{} Connected", selected), "ok")
-            } else {
-                ("Unlock the phone and tap Allow".to_string(), "warn")
-            };
+            let authorized = cur.authorized;
+            let (text, conn_state) = conn_text(&cur);
             emit_ui(
                 &app,
                 "setDevices",
-                vec![json!(names), json!(selected), json!(conn_text), json!(conn_state)],
+                vec![json!(names), json!(selected), json!(text), json!(conn_state)],
             );
             if let Some(owner) = extract_owner_from_phone_name(&selected) {
                 emit_ui(&app, "setLabelIfEmpty", vec![json!(owner)]);
@@ -785,14 +977,7 @@ fn do_refresh_devices(
                 if auto_switch {
                     emit_ui(&app, "switchTab", vec![json!("overview")]);
                 }
-                if let Some(c) = cur_dev {
-                    emit_ui(
-                        &app,
-                        "setStatus",
-                        vec![json!(format!("Auto-scanning {}...", c.name))],
-                    );
-                }
-                spawn_scan(app, inner_arc, cancel_flag, String::new(), selected);
+                spawn_scan(app, inner_arc, selected);
             }
         } else {
             emit_ui(
@@ -838,15 +1023,16 @@ fn begin_adb_startup(app: AppHandle, state: State<'_, AppState>) {
             let ov = st.last_parsed.as_ref().map(|(pn, p)| {
                 build_overview_payload(pn, p, &st.settings.temp_unit)
             });
+            let label = st.label_box.clone();
             drop(st);
             emit_ui(&app, "bootStatus", vec![json!("Ready"), json!(true)]);
+            emit_ui(&app, "setLabel", vec![json!(label)]);
             if let Some(ov_payload) = ov {
                 emit_ui(&app, "updateOverview", vec![ov_payload]);
             }
             do_refresh_devices(
                 app.clone(),
                 Arc::clone(&state.inner),
-                Arc::clone(&state.cancel_scan),
                 true,
                 None,
             );
@@ -857,7 +1043,6 @@ fn begin_adb_startup(app: AppHandle, state: State<'_, AppState>) {
 
     let inner_arc = Arc::clone(&state.inner);
     let stop_flag = Arc::clone(&state.adb_stop);
-    let cancel_flag = Arc::clone(&state.cancel_scan);
 
     std::thread::spawn(move || {
         let s_copy = inner_arc.lock().unwrap().settings.clone();
@@ -887,7 +1072,6 @@ fn begin_adb_startup(app: AppHandle, state: State<'_, AppState>) {
         do_refresh_devices(
             app.clone(),
             Arc::clone(&inner_arc),
-            Arc::clone(&cancel_flag),
             false,
             None,
         );
@@ -896,7 +1080,6 @@ fn begin_adb_startup(app: AppHandle, state: State<'_, AppState>) {
         let app_push = app.clone();
         let inner_push = Arc::clone(&inner_arc);
         let stop_push = Arc::clone(&stop_flag);
-        let cancel_push = Arc::clone(&cancel_flag);
         std::thread::spawn(move || {
             let sock_p = AdbSocketClient::new();
             sock_p.track_devices(stop_push, |raw_payload| {
@@ -906,7 +1089,6 @@ fn begin_adb_startup(app: AppHandle, state: State<'_, AppState>) {
                 do_refresh_devices(
                     app_push.clone(),
                     Arc::clone(&inner_push),
-                    Arc::clone(&cancel_push),
                     true,
                     Some(raw_payload),
                 );
@@ -917,7 +1099,6 @@ fn begin_adb_startup(app: AppHandle, state: State<'_, AppState>) {
         let app_poll = app.clone();
         let inner_poll = Arc::clone(&inner_arc);
         let stop_poll = Arc::clone(&stop_flag);
-        let cancel_poll = Arc::clone(&cancel_flag);
         std::thread::spawn(move || {
             let sock_f = AdbSocketClient::new();
             while !stop_poll.load(Ordering::Relaxed) {
@@ -948,7 +1129,6 @@ fn begin_adb_startup(app: AppHandle, state: State<'_, AppState>) {
                         do_refresh_devices(
                             app_poll.clone(),
                             Arc::clone(&inner_poll),
-                            Arc::clone(&cancel_poll),
                             true,
                             Some(raw_now),
                         );
@@ -964,7 +1144,6 @@ fn refresh_devices(app: AppHandle, state: State<'_, AppState>, silent: Option<bo
     do_refresh_devices(
         app,
         Arc::clone(&state.inner),
-        Arc::clone(&state.cancel_scan),
         silent.unwrap_or(false),
         None,
     );
@@ -972,7 +1151,7 @@ fn refresh_devices(app: AppHandle, state: State<'_, AppState>, silent: Option<bo
 
 #[tauri::command]
 fn select_device(app: AppHandle, state: State<'_, AppState>, name: String) {
-    let (names, cur, prev_changed, cached, temp_unit) = {
+    let (names, cur, prev_changed, cached, temp_unit, label) = {
         let mut st = state.inner.lock().unwrap();
         let Some(c) = st.detected_devices.get(&name).cloned() else {
             return;
@@ -988,51 +1167,48 @@ fn select_device(app: AppHandle, state: State<'_, AppState>, name: String) {
             st.live_prev_cpu = None;
             st.live_cc_anchor = None;
         }
-        let cache_hit = st
+        // By serial only: names like "Galaxy S25 #2" move from phone to phone
+        let cached = st
             .device_cache
             .get(&c.serial)
-            .or_else(|| {
-                if !c.hw_serial.is_empty() {
-                    st.device_cache.get(&c.hw_serial)
-                } else {
-                    None
-                }
-            })
-            .or_else(|| st.device_cache.get(&name))
+            .or_else(|| st.device_cache.get(&phone_key(&c.serial, &c.hw_serial)))
             .cloned();
+        st.show_phone(&c);
+        if let Some(hit) = cached.as_ref() {
+            st.last_parsed = Some((hit.phone_name.clone(), hit.parsed.clone()));
+            st.last_report_text = hit.report.clone();
+            st.overview_scan = Some(Arc::clone(&hit.scan));
+            st.log_scan = Some(Arc::clone(&hit.scan));
+        }
         (
             st.device_order.clone(),
             c,
             changed,
-            cache_hit,
+            cached,
             st.settings.temp_unit.clone(),
+            st.label_box.clone(),
         )
     };
 
     if prev_changed {
         emit_ui(&app, "clearLive", vec![]);
     }
+    emit_ui(&app, "setLabel", vec![json!(label)]);
+    let (text, conn_state) = conn_text(&cur);
     emit_ui(
         &app,
         "setDevices",
-        vec![
-            json!(names),
-            json!(name),
-            json!(format!("{} Connected", name)),
-            json!("ok"),
-        ],
+        vec![json!(names), json!(name), json!(text), json!(conn_state)],
     );
     if let Some(owner) = extract_owner_from_phone_name(&name) {
         emit_ui(&app, "setLabelIfEmpty", vec![json!(owner)]);
     }
 
     if let Some(hit) = cached {
-        {
-            let mut st = state.inner.lock().unwrap();
-            st.last_parsed = Some((hit.phone_name.clone(), hit.parsed.clone()));
-            st.last_report_text = hit.report;
-            st.overview_scan = Some(Arc::clone(&hit.scan));
-            st.log_scan = Some(hit.scan);
+        if cur.authorized {
+            emit_note(&app, "", false);
+        } else {
+            emit_note(&app, &earlier_result(ASK_ALLOW, &hit.scan), true);
         }
         emit_ui(
             &app,
@@ -1042,21 +1218,34 @@ fn select_device(app: AppHandle, state: State<'_, AppState>, name: String) {
         emit_ui(&app, "setLog", vec![json!(hit.full_log), Value::Null]);
         emit_ui(&app, "setStatus", vec![json!(format!("Switched to {}", name))]);
     } else if cur.authorized {
+        emit_ui(&app, "clearOverview", vec![json!(name), json!("")]);
         {
             let mut st = state.inner.lock().unwrap();
             if st.scanning {
+                // Another phone is being read: the poller starts this one after it
+                st.last_raw_devices = None;
                 return;
             }
             st.last_auto_scanned_serial = Some(cur.serial.clone());
         }
-        spawn_scan(
-            app,
-            Arc::clone(&state.inner),
-            Arc::clone(&state.cancel_scan),
-            String::new(),
-            name,
+        spawn_scan(app, Arc::clone(&state.inner), name);
+    } else {
+        emit_ui(
+            &app,
+            "clearOverview",
+            vec![json!("Phone waiting for approval"), json!(ASK_ALLOW)],
         );
     }
+}
+
+/// The Label box changed. Kept here too, so automatic scans can use it.
+#[tauri::command]
+fn set_label(state: State<'_, AppState>, label: String) {
+    let mut st = state.inner.lock().unwrap();
+    if let Some(key) = st.shown.clone() {
+        st.labels.insert(key, label.clone());
+    }
+    st.label_box = label;
 }
 
 #[tauri::command]
@@ -1064,23 +1253,30 @@ fn start_scan(
     app: AppHandle,
     state: State<'_, AppState>,
     strategy: Option<String>,
-    user_label_input: Option<String>,
     phone_choice: Option<String>,
 ) {
     let _ = strategy;
-    spawn_scan(
-        app,
-        Arc::clone(&state.inner),
-        Arc::clone(&state.cancel_scan),
-        user_label_input.unwrap_or_default(),
-        phone_choice.unwrap_or_default(),
-    );
+    spawn_scan(app, Arc::clone(&state.inner), phone_choice.unwrap_or_default());
 }
 
 #[tauri::command]
 fn cancel_scan(app: AppHandle, state: State<'_, AppState>) {
-    state.cancel_scan.store(true, Ordering::Relaxed);
-    emit_ui(&app, "setStatus", vec![json!("Cancelling...")]);
+    let no_result = {
+        let mut st = state.inner.lock().unwrap();
+        if !st.scanning {
+            return;
+        }
+        // The reading thread may stay blocked for a while; its result is dropped
+        st.scanning = false;
+        st.scan_seq += 1;
+        st.scan_error = Some("Scan cancelled.".to_string());
+        st.overview_scan.is_none()
+    };
+    emit_ui(&app, "setBusy", vec![json!(false)]);
+    if no_result {
+        emit_note(&app, "Scan cancelled.", false);
+    }
+    emit_ui(&app, "setStatus", vec![json!("Scan cancelled")]);
 }
 
 #[tauri::command]
@@ -1096,7 +1292,8 @@ async fn poll_live_once(state: State<'_, AppState>) -> Result<Value, String> {
         if dev.serial.is_empty() {
             return Ok(json!({ "ok": false, "no_device": true }));
         }
-        let mm = st.last_parsed.as_ref().and_then(|(_, p)| {
+        let from_file = st.shown.as_deref() == Some(LOG_FILE);
+        let mm = st.last_parsed.as_ref().filter(|_| !from_file).and_then(|(_, p)| {
             p.battery_design_mah.or(p.battery_capacity_mah)
         });
         (
@@ -1121,6 +1318,10 @@ async fn poll_live_once(state: State<'_, AppState>) -> Result<Value, String> {
     };
 
     let mut st = state.inner.lock().unwrap();
+    if st.detected_devices.get(&st.selected_device).map(|d| &d.serial) != Some(&serial) {
+        // The phone was swapped while this reading was on its way
+        return Ok(json!({ "ok": false, "busy": true }));
+    }
     st.live_prev_cpu = new_cpu;
 
     if let Some(rc) = sample.raw_current {
@@ -1298,7 +1499,6 @@ fn reset_projects_dir(app: AppHandle, state: State<'_, AppState>) {
 fn restart_adb_server(app: AppHandle, state: State<'_, AppState>) {
     emit_ui(&app, "setStatus", vec![json!("Restarting ADB server...")]);
     let inner_arc = Arc::clone(&state.inner);
-    let cancel_flag = Arc::clone(&state.cancel_scan);
     std::thread::spawn(move || {
         let _ = run_adb(&["kill-server"], "");
         std::thread::sleep(Duration::from_millis(300));
@@ -1308,7 +1508,7 @@ fn restart_adb_server(app: AppHandle, state: State<'_, AppState>) {
             "setStatus",
             vec![json!(format!("ADB server restarted | SB-Reader {}", APP_VERSION))],
         );
-        do_refresh_devices(app, inner_arc, cancel_flag, false, None);
+        do_refresh_devices(app, inner_arc, false, None);
     });
 }
 
@@ -1444,19 +1644,20 @@ fn browse_local(app: AppHandle, state: State<'_, AppState>) {
             let Ok(target) = fp.into_path() else {
                 return;
             };
-            let phone = {
+            let (phone, seq) = {
                 let mut st = inner_arc.lock().unwrap();
                 if st.scanning {
                     return;
                 }
                 st.scanning = true;
-                if st.selected_device.is_empty() {
+                st.scan_seq += 1;
+                let phone = if st.selected_device.is_empty() {
                     "Local_Phone".to_string()
                 } else {
                     st.selected_device.clone()
-                }
+                };
+                (phone, st.scan_seq)
             };
-            let user = infer_user_label(&phone, "");
             emit_ui(&app_cb, "setBusy", vec![json!(true)]);
             emit_ui(
                 &app_cb,
@@ -1472,10 +1673,14 @@ fn browse_local(app: AppHandle, state: State<'_, AppState>) {
             std::thread::spawn(move || {
                 match parse_dumpstate_archive_or_file(Path::new(&target), Some(&phone)) {
                     Ok(parsed) => {
-                        save_and_push_scan(&app_cb, &inner_arc, &user, &phone, "", parsed);
+                        save_and_push_scan(&app_cb, &inner_arc, seq, &phone, "", LOG_FILE, parsed);
                     }
                     Err(err) => {
-                        if let Ok(mut st) = inner_arc.lock() {
+                        {
+                            let mut st = inner_arc.lock().unwrap();
+                            if st.scan_seq != seq {
+                                return; // cancelled
+                            }
                             st.scanning = false;
                         }
                         emit_ui(&app_cb, "setBusy", vec![json!(false)]);
@@ -1516,7 +1721,6 @@ fn restart_qr(app: AppHandle, state: State<'_, AppState>) -> Value {
     }
 
     let inner_arc = Arc::clone(&state.inner);
-    let cancel_flag = Arc::clone(&state.cancel_scan);
     let app_w = app.clone();
     std::thread::spawn(move || {
         let sock = AdbSocketClient::new();
@@ -1565,7 +1769,6 @@ fn restart_qr(app: AppHandle, state: State<'_, AppState>) -> Value {
                                 do_refresh_devices(
                                     app_w.clone(),
                                     Arc::clone(&inner_arc),
-                                    Arc::clone(&cancel_flag),
                                     false,
                                     None,
                                 );
@@ -1583,7 +1786,7 @@ fn restart_qr(app: AppHandle, state: State<'_, AppState>) -> Value {
                                 json!(format!("{}:", hit.host)),
                             ],
                         );
-                        do_refresh_devices(app_w, inner_arc, cancel_flag, false, None);
+                        do_refresh_devices(app_w, inner_arc, false, None);
                     }
                     return;
                 } else {
@@ -1639,7 +1842,6 @@ fn wireless_pair(app: AppHandle, addr: String, code: String) {
 fn wireless_connect(app: AppHandle, state: State<'_, AppState>, addr: String) {
     emit_ui(&app, "setWifiStatus", vec![json!("Connecting..."), json!(""), json!("")]);
     let inner_arc = Arc::clone(&state.inner);
-    let cancel_flag = Arc::clone(&state.cancel_scan);
     std::thread::spawn(move || {
         let res = adb_wireless_connect(&addr);
         emit_ui(
@@ -1652,7 +1854,7 @@ fn wireless_connect(app: AppHandle, state: State<'_, AppState>, addr: String) {
             ],
         );
         if res.success {
-            do_refresh_devices(app, inner_arc, cancel_flag, false, None);
+            do_refresh_devices(app, inner_arc, false, None);
         }
     });
 }
@@ -1660,7 +1862,6 @@ fn wireless_connect(app: AppHandle, state: State<'_, AppState>, addr: String) {
 #[tauri::command]
 fn wireless_disconnect(app: AppHandle, state: State<'_, AppState>) {
     let inner_arc = Arc::clone(&state.inner);
-    let cancel_flag = Arc::clone(&state.cancel_scan);
     std::thread::spawn(move || {
         let res = adb_wireless_disconnect_all();
         emit_ui(
@@ -1672,7 +1873,7 @@ fn wireless_disconnect(app: AppHandle, state: State<'_, AppState>) {
                 json!(""),
             ],
         );
-        do_refresh_devices(app, inner_arc, cancel_flag, false, None);
+        do_refresh_devices(app, inner_arc, false, None);
     });
 }
 
@@ -1788,7 +1989,6 @@ pub fn run() {
             if matches!(event, tauri::WindowEvent::Destroyed) {
                 let state = window.state::<AppState>();
                 state.adb_stop.store(true, Ordering::Relaxed);
-                state.cancel_scan.store(true, Ordering::Relaxed);
                 if let Ok(guard) = state.qr_stop.lock() {
                     guard.store(true, Ordering::Relaxed);
                 };
@@ -1801,6 +2001,7 @@ pub fn run() {
             select_device,
             start_scan,
             cancel_scan,
+            set_label,
             poll_live_once,
             update_setting,
             pick_projects_dir,
@@ -1830,6 +2031,52 @@ pub fn run() {
 #[cfg(test)]
 mod overview_tests {
     use super::*;
+
+    fn phone(serial: &str, hw: &str) -> AdbDevice {
+        AdbDevice {
+            name: "Galaxy S25".into(),
+            hardware_model: String::new(),
+            codename: String::new(),
+            manufacturer: String::new(),
+            serial: serial.into(),
+            hw_serial: hw.into(),
+            connection: "USB".into(),
+            brand: "samsung".into(),
+            authorized: !hw.is_empty(),
+        }
+    }
+
+    #[test]
+    fn results_and_label_never_pass_to_the_next_phone() {
+        let mut st = InnerState::new(Settings::default()); // not the real settings file
+        st.label_box = "Anna".into(); // typed before any phone was plugged in
+        let (a, b) = (phone("AAA1", "AAA1"), phone("BBB2", "BBB2"));
+        assert!(!st.show_phone(&a));
+        assert_eq!(st.label_for("aaa1"), "Anna");
+        st.last_parsed = Some(("Galaxy S25".into(), Telemetry::default()));
+
+        assert!(st.show_phone(&b));
+        assert!(st.last_parsed.is_none());
+        assert_eq!(st.label_box, "");
+        assert_eq!(st.label_for("aaa1"), "Anna"); // still right for a late scan of A
+
+        assert!(st.show_phone(&a));
+        assert_eq!(st.label_box, "Anna");
+        // The same phone over Wi-Fi, or waiting for approval, is still phone A
+        assert!(!st.show_phone(&phone("adb-AAA1-x._adb-tls-connect._tcp", "AAA1")));
+        assert!(!st.show_phone(&phone("AAA1", "")));
+        assert_eq!(st.label_box, "Anna");
+    }
+
+    #[test]
+    fn same_model_phones_get_their_own_report_file() {
+        let t = |s: &str| Telemetry { meid_or_serial: Some(s.into()), ..Default::default() };
+        let a = txt_file_name("Default", "Galaxy S25", &t("R5CX1111111"), false);
+        assert_eq!(a, "SB_Reader_Default_Galaxy_S25_111111.txt");
+        assert_ne!(a, txt_file_name("Default", "Galaxy S25", &t("R5CX2222222"), false));
+        assert!(!txt_file_name("Default", "X", &t("R5CX1111111"), true).contains("111111.txt"));
+        assert!(txt_file_name("Default", "X", &Telemetry::default(), false).ends_with(".txt"));
+    }
 
     #[test]
     fn empty_scan_shows_placeholders() {

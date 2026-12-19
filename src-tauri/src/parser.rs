@@ -195,12 +195,17 @@ fn first_int(s: &str) -> Option<i64> {
     None
 }
 
+/// First number in the line. A negative one is None: phones report -1 for "not
+/// available", and dropping the minus sign turned that into a real-looking 1.
 fn first_uint(s: &str) -> Option<i64> {
     let b = s.as_bytes();
     let mut i = 0;
     while i < b.len() {
         if b[i].is_ascii_digit() {
             let start = i;
+            if start > 0 && b[start - 1] == b'-' && (start < 2 || !b[start - 2].is_ascii_alphanumeric()) {
+                return None;
+            }
             while i < b.len() && b[i].is_ascii_digit() {
                 i += 1;
             }
@@ -890,6 +895,25 @@ pub fn append_csv_master_log(csv_path: &Path, user_label: &str, t: &Telemetry) -
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    // Samsung reports -1 when it has no value. That must never read as 1%.
+    #[test]
+    fn minus_one_means_not_available() {
+        let dump = "\
+  level: -1
+  Charge counter: -1
+  mSavedBatteryAsoc: [-1]
+  mSavedBatteryUsage: [-1]
+";
+        let t = parse_fast_adb_dump(dump, "SER", None);
+        assert_eq!(t.battery_asoc, None);
+        assert_eq!(t.battery_cycles, None);
+        assert_eq!(t.battery_current_level, None);
+        assert_eq!(t.battery_charge_counter_mah, None);
+        let (live, _) = parse_live_telemetry_dump("level: -1\nCharge counter: -1\n", None);
+        assert_eq!((live.level, live.charge_counter_mah), (None, None));
+        assert_eq!(first_uint("bms-1: 42"), Some(1)); // a hyphen inside a name is not a minus sign
+    }
 
     #[test]
     fn date_formats() {

@@ -505,6 +505,21 @@ pub fn detect_adb_devices(sock: &AdbSocketClient, raw_devices_text: Option<&str>
     devices
 }
 
+/// Printed last by the scan command. Without it the output was cut off.
+const SCAN_END: &str = "__SBR_SCAN_END__";
+
+/// A cable pulled mid-scan, a timeout or a locked-down phone still yields some
+/// text. Reading that as a finished scan replaced good reports with N/A ones.
+fn check_complete(raw: &str) -> Result<(), String> {
+    if !raw.contains(SCAN_END) {
+        return Err("The connection to the phone was lost before the scan finished. Check the cable and scan again.".to_string());
+    }
+    if !raw.lines().any(|l| l.trim_start().starts_with("level:")) {
+        return Err("The phone did not send any battery data. Unlock it and scan again.".to_string());
+    }
+    Ok(())
+}
+
 pub fn scan_device_fast_adb(
     sock: &AdbSocketClient,
     serial: &str,
@@ -548,7 +563,8 @@ pub fn scan_device_fast_adb(
         "for f in charge_full charge_full_design cycle_count first_usage_date manufacturing_date health_index current_now batt_full_capacity fg_fullcapnom; do ",
         "[ -r $d/$f ] && { v=; read -r v < $d/$f; ",
         "[ -n \"$v\" ] && echo \"/sys/class/power_supply/battery/$f: $v\"; } 2>/dev/null; done; done; ",
-        "stat -f -c 'STAT_STORAGE %b %a %S' /data 2>/dev/null || stat -f -c 'STAT_STORAGE %b %a %S' /storage/emulated/0 2>/dev/null"
+        "stat -f -c 'STAT_STORAGE %b %a %S' /data 2>/dev/null || stat -f -c 'STAT_STORAGE %b %a %S' /storage/emulated/0 2>/dev/null; ",
+        "echo __SBR_SCAN_END__"
     );
 
     let raw_out = sock
@@ -561,6 +577,7 @@ pub fn scan_device_fast_adb(
                 Err("Fast ADB query failed.".to_string())
             }
         })?;
+    check_complete(&raw_out)?;
 
     let mut parsed = parse_fast_adb_dump(&raw_out, &target.serial, Some(&target.name));
     if target.brand == "pixel" {
@@ -736,6 +753,14 @@ mod tests {
             .lock()
             .unwrap()
             .insert(serial.to_string(), (mfg.to_string(), mkt.to_string(), hw.to_string()));
+    }
+
+    #[test]
+    fn cut_off_scans_are_errors() {
+        assert!(check_complete("").is_err());
+        assert!(check_complete("  level: 50\n  status: 2\n").is_err()); // dropped partway
+        assert!(check_complete("[ro.serialno]: [X]\n__SBR_SCAN_END__\n").is_err()); // no battery data
+        assert!(check_complete("  level: 50\r\n__SBR_SCAN_END__\r\n").is_ok());
     }
 
     #[test]
