@@ -17,6 +17,7 @@ No app code was changed. Line numbers are for ceb4435; backend files are in `src
 
 ### 2. The previous phone's results stay on screen for the next phone
 - **What happens:** after phone A is unplugged and B is plugged in, A's results stay, with Save PDF enabled, while B is waiting for approval, scanning or failed. One run showed "Pixel 8" results beside "Samsung Galaxy S25 Connected", because a phone already auto-scanned is not scanned again after it is re-approved.
+- **Also seen in the installed app:** with the real S25+ disconnected, it said "No phone" but still showed 98%, its voltage and "Charging", with Save PDF working.
 - **Steps (simulated):** scan A, unplug it, plug in B without approving USB debugging, look at Overview.
 - **Should:** clear the results, or mark them clearly as the earlier phone, and scan again after approval.
 - **How bad:** critical. A report can go to the wrong customer.
@@ -36,6 +37,7 @@ No app code was changed. Line numbers are for ceb4435; backend files are in `src
 - **What happens:** with the same or no label, the second phone's TXT replaces the first, which also vanishes from the Master Log TXT. The CSV keeps both.
 - **Steps (simulated):** scan two phones of one model with no label.
 - **Should:** one file per phone.
+- **Also:** the S25+ is filed as "Galaxy_S25", with the plus sign dropped, so an S25 and an S25+ would probably collide too (not tried).
 - **How bad:** high.
 - **Cause:** the file name has only label and model, lib.rs:435-456.
 - **Fix:** add the date and time, or part of the serial.
@@ -61,7 +63,7 @@ No app code was changed. Line numbers are for ceb4435; backend files are in `src
 - **Steps (scratch copy):** put that value in settings.json, start the app, change any setting.
 - **Should:** keep the good values, keep a copy of the bad file, and tell the user.
 - **How bad:** medium to high but uncommon. Reports would go to a different folder with no shop name.
-- **Cause:** settings.rs reads the file all or nothing (exact line not pinned down).
+- **Cause:** settings.rs:120 reads the file all or nothing.
 - **Fix:** read each field separately and save a `.bak` first.
 
 ### 8. Live stops for good after a short hiccup
@@ -122,7 +124,15 @@ No app code was changed. Line numbers are for ceb4435; backend files are in `src
 - **How bad:** medium.
 - **Cause:** adb.rs:258-259, 289-292, 513-514.
 
-### 16. Smaller confirmed problems
+### 16. Settings that cannot be saved are lost without a word
+- **What happens:** with a read-only settings file, a new shop name looks accepted but is not saved and is gone at the next start.
+- **Steps (scratch copy):** make settings.json read-only and change the shop name.
+- **Should:** say the setting could not be saved.
+- **How bad:** low to medium, uncommon.
+- **Cause:** the save error is ignored, lib.rs:1244, 1277, 1291, 1687.
+
+### 17. Smaller confirmed problems
+- **Log history shows every health figure in the same colour** (green in dark mode), even 1% and 71%. index.html:2728.
 - **RAM reads low:** the 12 GB S25+ shows 11 GB; a simulated 16 GB phone shows 15 GB. parser.rs:253.
 - **Capacity figures disagree:** Current Capacity stays at the scan value while the bar updates. In the live run the estimated total moved between 4796 and 4873 mAh with no hint it is an estimate.
 - **"Li-ion" disappears** from Temperature / Tech once Live updates. index.html:2910.
@@ -140,7 +150,7 @@ No app code was changed. Line numbers are for ceb4435; backend files are in `src
 - The app shows SM-S936U while the phone's own model property is SM-S936W (parser.rs:423).
 - Some non-Samsung currents may be off by 1000 times (parser.rs:123).
 - Health is hidden if capacity is over 105% of design, and 16 GB of storage shows as 32 GB.
-- The 560 minimum height may not fit a 1366x768 screen at 150% scaling.
+- On a 1366x768 screen at 150% scaling only about 486 units of height are free, but the window needs at least 560, so its bottom would be off screen. Calculated, not seen on a real screen. A simulated view at 125% was fine.
 
 ## C. Matters of taste
 - The app jumps to Overview when a scan starts, not when it finishes.
@@ -154,13 +164,15 @@ No app code was changed. Line numbers are for ceb4435; backend files are in `src
 - PDFs were correct with normal text, a 60-character shop name, HTML, emoji, Korean and Arabic.
 - Saving a PDF to a protected, missing, read-only or in-use target gave an error, kept the old file and left no temporary file.
 - A simulated unplug during a PDF save, 15 rapid Save PDF clicks, 40 Live toggles and 30 Scan clicks were all safe.
+- Installed app: the Save PDF window opens in the scan's folder with a sensible name (label, model, date), Cancel changes nothing, and a saved PDF with a realistic long label wrapped neatly on one page.
+- Picking an older scan in Log history shows that scan, and the PDF data follows it.
 - Layout is fine at 100% font size in the sizes tried. Ctrl plus, minus and 0 work. Wireless address checks are clear.
 - The 35 existing unit tests pass. No JavaScript errors were seen.
 
 ## E. Not tested
-- **Installed app:** the real Save PDF window (default name, Cancel, overwrite prompt, error wording). Control of the installed app was no longer granted when this was tried.
+- **Installed app:** the Save PDF overwrite prompt and the error box. Testing stopped because someone was using the app.
 - **Real phone, hands on:** locked, screen off, unplugged during a scan or PDF save, replugged, approval revoked. Unplugging and approval were only simulated.
-- Copy, Projects, Open CSV, Open PDF guide, scan history selection and Change folder.
-- Read-only settings file, Windows display scaling, and PDFs with realistic long names.
-- The rest of the 10-minute live run.
+- Copy, Projects, Open CSV, Open PDF guide and Change folder.
+- Windows display scaling on a real screen.
+- The rest of the 10-minute live run (the phone was no longer connected).
 - QR pairing from start to finish, Restart ADB, Disconnect All, the updater and the installer.
