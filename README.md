@@ -5,7 +5,7 @@
 <h1 align="center">SB-Reader</h1>
 
 <p align="center">
-  Battery and power diagnostics for the repair bench. Samsung Galaxy and Google Pixel, over USB or Wireless ADB.
+  Battery and power diagnostics for the repair bench. Samsung Galaxy and Google Pixel over USB or Wireless ADB, and iPhones with a Lightning port over USB.
 </p>
 
 <p align="center">
@@ -22,7 +22,7 @@
   <img src="docs/screenshots/overview.png" width="860" alt="Overview tab with battery health, charge level, storage and phone details">
 </p>
 
-A Windows 10 and 11 tool for phone repair technicians. Plug in a phone with USB debugging on and
+A Windows 10 and 11 tool for phone repair technicians. Plug in an iPhone, or an Android phone with USB debugging on, and
 SB-Reader reads the OEM state of health, cycle count, capacity and first-use date, then starts live
 charging telemetry for checking ports, cables and adapters. It is read-only: nothing is installed on
 the phone, and nothing leaves the PC.
@@ -69,8 +69,9 @@ shop name in **Settings > General** to show it at the top. The PDF leaves out th
 2. Run it. ADB comes bundled. The installer isn't code-signed yet, so SmartScreen may warn about an
    unknown publisher: click **More info > Run anyway**. Each release lists SHA-256 checksums to check
    the file with `Get-FileHash`.
-3. On the phone, tap **Build number** 7 times (Samsung: **About phone > Software information**), turn on
+3. On an Android phone, tap **Build number** 7 times (Samsung: **About phone > Software information**), turn on
    **Developer options > USB debugging**, plug it in and tap **Allow**.
+   For an iPhone, see [iPhone](#iphone).
 
 SB-Reader checks this repository for new versions and can update itself (**Settings > App Updates**).
 
@@ -79,7 +80,18 @@ SB-Reader checks this repository for new versions and can update itself (**Setti
 On Android 11 and later you can skip the cable. Open the **Wireless ADB** tab and scan the QR code from
 **Developer options > Wireless debugging > Pair device with QR code**, or type the pairing code and port.
 
+### iPhone
+
+1. Once per PC, install Apple's free **Apple Devices** app from the Microsoft Store, or iTunes, and open it once.
+   SB-Reader needs the USB service that comes with it.
+2. Plug in the iPhone, unlock it, tap **Trust** and enter its passcode on the phone.
+
 ## Supported phones
+
+iPhones with a Lightning port (iPhone 5s to iPhone 14) show battery health, charge cycles, capacity, storage and
+live readings. Checked on an iPhone 8 (iOS 16) and an iPhone 11 (iOS 27), where the health figure matches
+**Settings > Battery**. iPhones do not share a first-use date, RAM or security patch, and some do not share
+temperature. iPhones with USB-C (iPhone 15 and later) are not supported yet.
 
 Samsung Galaxy phones and Google Pixel phones get full battery health and cycle data.
 Other Android phones connect and show live readings, but the battery health fields depend on what the
@@ -107,10 +119,10 @@ both installers attached.
 
 ## Code signing policy
 
-Releases up to v5.7.2 are not code-signed. Signing through the SignPath Foundation is being set up.
+Releases up to v5.8.0 are not code-signed. Signing through the SignPath Foundation is being set up.
 The [code signing policy](CODE_SIGNING_POLICY.md) covers what gets signed, who approves it, and privacy.
 
 ## License
 
-[MIT](LICENSE). Windows installers include Google's Android Platform-Tools (`adb`),
+[MIT](LICENSE). iPhones are read with the open source `idevice` library (MIT). Windows installers include Google's Android Platform-Tools (`adb`),
 which is under the Apache License 2.0. See [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).

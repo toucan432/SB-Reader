@@ -79,6 +79,8 @@ enum Link {
     Failed,
     NoService,
     NotListed,
+    /// iPhone 15 and later: recognised, but no values are shown until checked
+    UsbC,
     /// iPad, iPod or watch: not shown
     NotAPhone,
 }
@@ -104,6 +106,10 @@ impl Link {
             Link::NoService => (
                 "Apple software needed",
                 "To read iPhones, Windows needs Apple's free software. Install Apple Devices from the Microsoft Store (or iTunes from apple.com), open it once, then plug the iPhone in again.",
+            ),
+            Link::UsbC => (
+                "iPhone not supported yet",
+                "SB-Reader reads iPhones with a Lightning port for now. Support for iPhones with USB-C (iPhone 15 and later) is planned.",
             ),
             Link::NotListed => (
                 "Unlock the iPhone",
@@ -279,6 +285,10 @@ fn check(dev: &UsbmuxdDevice) {
     });
     match kind {
         Ok(t) if !t.starts_with("iPhone") => phone.link = Link::NotAPhone,
+        Ok(t) if has_usb_c(&t) => {
+            phone.product_type = t;
+            phone.link = Link::UsbC;
+        }
         Ok(t) => {
             phone.product_type = t;
             match run(8, open_session(&prov)) {
@@ -664,6 +674,18 @@ fn live_sample(b: &Dictionary) -> LiveSample {
     }
 }
 
+/// iPhone 15 and later, also models newer than this list
+fn has_usb_c(product_type: &str) -> bool {
+    let Some((major, minor)) = product_type.strip_prefix("iPhone").and_then(|v| v.split_once(',')) else {
+        return false;
+    };
+    match major.parse::<u32>() {
+        Ok(15) => matches!(minor, "4" | "5"), // 15,2 and 15,3 are the iPhone 14 Pro models
+        Ok(m) => m >= 16,
+        Err(_) => false,
+    }
+}
+
 /// Unknown (newer) models keep Apple's code, for example "iPhone99,1".
 fn marketing_name(product_type: &str) -> String {
     let name = match product_type {
@@ -908,7 +930,7 @@ mod tests {
 
     #[test]
     fn every_waiting_state_tells_the_user_what_to_do() {
-        for l in [Link::Trust, Link::Locked, Link::Denied, Link::Failed, Link::NoService, Link::NotListed] {
+        for l in [Link::Trust, Link::Locked, Link::Denied, Link::Failed, Link::NoService, Link::NotListed, Link::UsbC] {
             let (short, full) = l.hint();
             assert!(!short.is_empty() && short.len() < 40 && full.ends_with('.'), "{l:?}");
         }
@@ -924,6 +946,16 @@ mod tests {
         assert!(!is_iphone_usb_id("USB\\VID_05AC&PID_0250\\TEST")); // keyboard
         assert!(!is_iphone_usb_id("USB\\VID_04E8&PID_6860\\TEST")); // Samsung
         assert!(!is_iphone_usb_id("USB\\VID_05AC&PID_"));
+    }
+
+    #[test]
+    fn usb_c_models() {
+        for t in ["iPhone7,2", "iPhone10,4", "iPhone12,1", "iPhone14,8", "iPhone15,2", "iPhone15,3", "iPad13,1", ""] {
+            assert!(!has_usb_c(t), "{t}");
+        }
+        for t in ["iPhone15,4", "iPhone15,5", "iPhone16,1", "iPhone17,5", "iPhone18,3", "iPhone99,1"] {
+            assert!(has_usb_c(t), "{t}");
+        }
     }
 
     #[test]
