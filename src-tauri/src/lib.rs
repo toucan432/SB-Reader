@@ -1,4 +1,5 @@
 mod adb;
+mod apple;
 mod models;
 mod parser;
 mod pdf;
@@ -66,6 +67,8 @@ struct InnerState {
     live_ua_serials: HashSet<String>,
     device_cache: HashMap<String, CachedScan>,
     last_raw_devices: Option<String>,
+    /// `apple::list_version` of the iPhone list shown now; None = look again
+    apple_version: Option<u64>,
     prev_usb_serials: HashSet<String>,
     user_pinned_wifi: bool,
     latest_update: Option<updater::UpdateInfo>,
@@ -110,6 +113,7 @@ impl InnerState {
             live_ua_serials: HashSet::new(),
             device_cache: HashMap::new(),
             last_raw_devices: None,
+            apple_version: None,
             prev_usb_serials: HashSet::new(),
             user_pinned_wifi: false,
             latest_update: None,
@@ -119,6 +123,12 @@ impl InnerState {
             scan_error: None,
             scan_seq: 0,
         }
+    }
+
+    /// Makes both watchers refresh the device list as soon as nothing is being read
+    fn look_again(&mut self) {
+        self.last_raw_devices = None;
+        self.apple_version = None;
     }
 
     fn is_showing(&self, dev: &AdbDevice) -> bool {
@@ -214,7 +224,29 @@ fn conn_text(dev: &AdbDevice) -> (String, &'static str) {
     if dev.authorized {
         (format!("{} Connected", dev.name), "ok")
     } else {
-        ("Unlock the phone and tap Allow".to_string(), "warn")
+        let short = if is_iphone(dev) { apple::hint(&dev.serial).0 } else { "Unlock the phone and tap Allow" };
+        (short.to_string(), "warn")
+    }
+}
+
+fn is_iphone(dev: &AdbDevice) -> bool {
+    dev.brand == apple::BRAND
+}
+
+/// What the user has to do before this phone can be read
+fn ask_text(dev: &AdbDevice) -> &'static str {
+    if is_iphone(dev) {
+        apple::hint(&dev.serial).1
+    } else {
+        ASK_ALLOW
+    }
+}
+
+fn waiting_title(dev: &AdbDevice) -> String {
+    if is_iphone(dev) {
+        format!("{} is not ready", dev.name)
+    } else {
+        "Phone waiting for approval".to_string()
     }
 }
 
@@ -452,11 +484,14 @@ fn build_overview_payload(phone_name: &str, t: &Telemetry, temp_unit: &str) -> V
 
     let t_str = fmt_temp(t.battery_temp_c, temp_unit);
     let temp_txt = match (t.battery_temp_c, t.battery_tech.as_deref()) {
+        (None, _) if t.device_brand == apple::BRAND => "Not shared by this iPhone".to_string(),
         (Some(_), Some(tech)) if !tech.is_empty() => format!("{} / {}", t_str, tech),
         _ => t_str.clone(),
     };
 
+    let iphone = t.device_brand == apple::BRAND;
     let os_txt = match (t.android_version.as_deref(), t.oneui_version.as_deref()) {
+        (Some(v), _) if iphone => format!("iOS {}", v),
         (Some(a), Some(o)) => format!("Android {} ({})", a, o),
         (Some(a), None) => format!("Android {}", a),
         _ => "-".to_string(),
@@ -509,8 +544,10 @@ fn build_overview_payload(phone_name: &str, t: &Telemetry, temp_unit: &str) -> V
         "kv_status": kv_status,
         "kv_model": kv_model,
         "kv_os": os_txt,
-        "kv_patch": patch,
-        "kv_ram": ram,
+        // iPhones do not share these over USB; a bare dash would look like a failed read
+        "os_label": if iphone { "iOS" } else { "Android OS" },
+        "kv_patch": if iphone { "Not shared by iPhones" } else { patch },
+        "kv_ram": if iphone { "Not shared by iPhones" } else { ram },
         "kv_screen": t.screen_model.as_deref().unwrap_or(hw),
         "kv_result": r_txt,
         "result_cls": r_cls,
@@ -629,8 +666,8 @@ fn save_and_push_scan(
             st.last_parsed = Some((phone_name.to_string(), parsed.clone()));
             st.overview_scan = Some(Arc::clone(&scan));
         } else {
-            // Lets the fallback poller pick up the phone selected meanwhile
-            st.last_raw_devices = None;
+            // Lets the watchers pick up the phone selected meanwhile
+            st.look_again();
         }
         st.log_scan = Some(Arc::clone(&scan));
         st.history_scans.insert(dev_key, Arc::clone(&scan));
@@ -753,7 +790,13 @@ fn spawn_scan(app: AppHandle, inner_arc: Arc<Mutex<InnerState>>, phone_choice: S
             .as_ref()
             .map(|d| d.serial.as_str())
             .unwrap_or("");
-        match scan_device_fast_adb(&sock, serial, target_dev.as_ref()) {
+        let iphone = target_dev.as_ref().filter(|d| is_iphone(d));
+        let result = match iphone {
+            Some(d) if !d.authorized => Err(ask_text(d).to_string()),
+            Some(d) => apple::scan(&d.serial).map(|t| (d.name.clone(), d.serial.clone(), t)),
+            None => scan_device_fast_adb(&sock, serial, target_dev.as_ref()),
+        };
+        match result {
             Ok((actual_phone, dev_serial, parsed)) => {
                 let key = match target_dev.as_ref() {
                     Some(d) => phone_key(&d.serial, &d.hw_serial),
@@ -790,7 +833,14 @@ fn spawn_scan(app: AppHandle, inner_arc: Arc<Mutex<InnerState>>, phone_choice: S
                 let log = format!(
                     "SCAN FAILED\n{}\n{}",
                     format_row("Error", &msg),
-                    format_row("Tip", "Unlock phone and allow USB / Wireless Debugging")
+                    format_row(
+                        "Tip",
+                        if iphone.is_some() {
+                            "Unlock the iPhone and tap Trust if it asks"
+                        } else {
+                            "Unlock phone and allow USB / Wireless Debugging"
+                        }
+                    )
                 );
                 emit_ui(&app, "setLog", vec![json!(log), Value::Null]);
             }
@@ -811,22 +861,25 @@ fn do_refresh_devices(
             // list so the fallback poller sees a difference and refreshes once
             // the scan finishes; otherwise a phone unplugged mid-scan stays
             // shown as "Connected".
-            st.last_raw_devices = None;
+            st.look_again();
             return;
         }
         st.detecting = true;
     }
     if !silent {
-        emit_ui(&app, "setStatus", vec![json!("Checking ADB...")]);
+        emit_ui(&app, "setStatus", vec![json!("Checking for phones...")]);
     }
 
     std::thread::spawn(move || {
         let sock = AdbSocketClient::new();
-        let devs = detect_adb_devices(&sock, raw_override.as_deref());
+        let mut devs = detect_adb_devices(&sock, raw_override.as_deref());
+        let (apple_version, iphones) = apple::devices();
+        devs.extend(iphones);
 
         let (names, selected, cur_dev, should_autoscan, auto_switch, overview_ui) = {
             let mut st = inner_arc.lock().unwrap();
             st.detecting = false;
+            st.apple_version = Some(apple_version);
             let prev_serial = st
                 .detected_devices
                 .get(&st.selected_device)
@@ -926,11 +979,11 @@ fn do_refresh_devices(
                             (Some(_), true) => ("overviewNote", vec![json!(""), json!(false)]),
                             (Some(scan), false) => (
                                 "overviewNote",
-                                vec![json!(earlier_result(ASK_ALLOW, scan)), json!(true)],
+                                vec![json!(earlier_result(ask_text(c), scan)), json!(true)],
                             ),
                             (None, false) => (
                                 "clearOverview",
-                                vec![json!("Phone waiting for approval"), json!(ASK_ALLOW)],
+                                vec![json!(waiting_title(c)), json!(ask_text(c))],
                             ),
                             (None, true) => {
                                 let note = if do_auto {
@@ -972,12 +1025,13 @@ fn do_refresh_devices(
             if !silent {
                 let msg = if authorized {
                     format!(
-                        "Ready | Connected via ADB | Devices: {} | SB-Reader {}",
+                        "Ready | Connected via {} | Devices: {} | SB-Reader {}",
+                        if is_iphone(&cur) { "USB" } else { "ADB" },
                         names.len(),
                         APP_VERSION
                     )
                 } else {
-                    "Phone found: unlock it and tap Allow on the USB debugging prompt".to_string()
+                    format!("Phone found: {}", ask_text(&cur))
                 };
                 emit_ui(&app, "setStatus", vec![json!(msg)]);
             }
@@ -997,7 +1051,7 @@ fn do_refresh_devices(
                 emit_ui(
                     &app,
                     "setStatus",
-                    vec![json!(format!("No ADB phone detected | SB-Reader {}", APP_VERSION))],
+                    vec![json!(format!("No phone detected | SB-Reader {}", APP_VERSION))],
                 );
             }
         }
@@ -1008,9 +1062,10 @@ fn do_refresh_devices(
 fn on_ready(app: AppHandle, state: State<'_, AppState>) -> Value {
     let st = state.inner.lock().unwrap();
     let welcome = format!(
-        "SB-READER {} READY\n{}\n{}",
+        "SB-READER {} READY\n{}\n{}\n{}",
         APP_VERSION,
-        format_row("USB ADB", "Plug in phone with USB Debugging on (auto-scans)"),
+        format_row("Android USB", "Plug in phone with USB Debugging on (auto-scans)"),
+        format_row("iPhone USB", "Plug in, unlock and tap Trust (auto-scans)"),
         format_row("Wireless ADB", "Open Wireless ADB tab -> scan QR code")
     );
     let has_pdf = find_sop_pdf(&app, &st.settings.projects_dir).is_some();
@@ -1100,6 +1155,22 @@ fn begin_adb_startup(app: AppHandle, state: State<'_, AppState>) {
                     true,
                     Some(raw_payload),
                 );
+            });
+        });
+
+        // iPhones: own thread, so Apple's service can never hold up Android
+        let app_ios = app.clone();
+        let inner_ios = Arc::clone(&inner_arc);
+        let stop_ios = Arc::clone(&stop_flag);
+        std::thread::spawn(move || {
+            apple::watch(stop_ios, || {
+                let changed = {
+                    let st = inner_ios.lock().unwrap();
+                    !st.scanning && !st.detecting && st.apple_version != Some(apple::list_version())
+                };
+                if changed {
+                    do_refresh_devices(app_ios.clone(), Arc::clone(&inner_ios), true, None);
+                }
             });
         });
 
@@ -1216,7 +1287,7 @@ fn select_device(app: AppHandle, state: State<'_, AppState>, name: String) {
         if cur.authorized {
             emit_note(&app, "", false);
         } else {
-            emit_note(&app, &earlier_result(ASK_ALLOW, &hit.scan), true);
+            emit_note(&app, &earlier_result(ask_text(&cur), &hit.scan), true);
         }
         emit_ui(
             &app,
@@ -1230,8 +1301,8 @@ fn select_device(app: AppHandle, state: State<'_, AppState>, name: String) {
         {
             let mut st = state.inner.lock().unwrap();
             if st.scanning {
-                // Another phone is being read: the poller starts this one after it
-                st.last_raw_devices = None;
+                // Another phone is being read: the watchers start this one after it
+                st.look_again();
                 return;
             }
             st.last_auto_scanned_serial = Some(cur.serial.clone());
@@ -1241,7 +1312,7 @@ fn select_device(app: AppHandle, state: State<'_, AppState>, name: String) {
         emit_ui(
             &app,
             "clearOverview",
-            vec![json!("Phone waiting for approval"), json!(ASK_ALLOW)],
+            vec![json!(waiting_title(&cur)), json!(ask_text(&cur))],
         );
     }
 }
@@ -1289,7 +1360,7 @@ fn cancel_scan(app: AppHandle, state: State<'_, AppState>) {
 
 #[tauri::command]
 async fn poll_live_once(state: State<'_, AppState>) -> Result<Value, String> {
-    let (serial, prev_cpu, is_ua_known, max_mah_hint) = {
+    let (serial, prev_cpu, is_ua_known, max_mah_hint, iphone) = {
         let st = state.inner.lock().unwrap();
         if st.scanning {
             return Ok(json!({ "ok": false, "busy": true }));
@@ -1310,8 +1381,27 @@ async fn poll_live_once(state: State<'_, AppState>) -> Result<Value, String> {
             // Pixel sysfs current is always microamps; others are learned per phone
             st.live_ua_serials.contains(&dev.serial) || dev.brand == "pixel",
             mm,
+            is_iphone(dev),
         )
     };
+
+    if iphone {
+        let udid = serial.clone();
+        let sample = tauri::async_runtime::spawn_blocking(move || apple::poll_live(&udid))
+            .await
+            .map_err(|e| e.to_string())?;
+        let st = state.inner.lock().unwrap();
+        if st.detected_devices.get(&st.selected_device).map(|d| &d.serial) != Some(&serial) {
+            return Ok(json!({ "ok": false, "busy": true })); // swapped meanwhile
+        }
+        return Ok(match sample {
+            Some(mut s) => {
+                s.max_mah = max_mah_hint;
+                json!({ "ok": true, "sample": s })
+            }
+            None => json!({ "ok": false }),
+        });
+    }
 
     let ser_clone = serial.clone();
     let (opt_sample, new_cpu) = tauri::async_runtime::spawn_blocking(move || {
@@ -2131,6 +2221,18 @@ mod overview_tests {
         assert_eq!(v["kv_soh"], "N/A");
         assert_eq!(v["stat_cycles"], "N/A");
         assert_eq!(v["chip_temp"], "-");
+    }
+
+    #[test]
+    fn iphone_gets_its_own_wording_and_android_keeps_its_own() {
+        let mut t = Telemetry { android_version: Some("16".into()), ..Default::default() };
+        let v = build_overview_payload("Phone", &t, "C");
+        assert_eq!((&v["os_label"], &v["kv_os"]), (&json!("Android OS"), &json!("Android 16")));
+        assert_eq!((&v["kv_patch"], &v["kv_ram"], &v["kv_temp"]), (&json!("-"), &json!("-"), &json!("-")));
+        t.device_brand = apple::BRAND.into();
+        let v = build_overview_payload("Phone", &t, "C");
+        assert_eq!((&v["os_label"], &v["kv_os"]), (&json!("iOS"), &json!("iOS 16")));
+        assert_eq!(v["kv_temp"], "Not shared by this iPhone");
     }
 
     #[test]

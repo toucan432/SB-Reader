@@ -1607,7 +1607,7 @@
           <div class="kv-row"><span class="kv-k">Model / Build</span><span id="kvModel" class="kv-v">-</span></div>
           <div class="kv-row"><span class="kv-k">Firmware</span><span id="kvFirmware" class="kv-v">-</span></div>
           <div class="kv-row"><span class="kv-k">Screen</span><span id="kvScreen" class="kv-v">-</span></div>
-          <div class="kv-row"><span class="kv-k">Android OS</span><span id="kvOs" class="kv-v">-</span></div>
+          <div class="kv-row"><span id="kvOsLabel" class="kv-k">Android OS</span><span id="kvOs" class="kv-v">-</span></div>
           <div class="kv-row"><span class="kv-k">Security Patch</span><span id="kvPatch" class="kv-v">-</span></div>
           <div class="kv-row"><span class="kv-k">RAM</span><span id="kvRam" class="kv-v">-</span></div>
         </div>
@@ -1823,20 +1823,26 @@
       </div>
       <div class="guide-grid">
         <div class="guide-card g-usb">
-          <h3>1. USB ADB</h3>
+          <h3>1. Android over USB</h3>
           <div class="g-step"><span class="g-num">1</span><span>Open <span class="kbd">Settings &gt; About phone</span> and tap <span class="kbd">Build number</span> 7 times</span></div>
           <div class="g-step"><span class="g-num">2</span><span>Open <span class="kbd">Developer options</span> and enable <span class="kbd">USB debugging</span></span></div>
           <div class="g-step"><span class="g-num">3</span><span>Plug in USB and tap <span class="kbd">Allow</span> (auto-scans immediately)</span></div>
         </div>
         <div class="guide-card g-wifi">
-          <h3>2. Wireless ADB</h3>
+          <h3>2. Android over Wi-Fi (Wireless ADB)</h3>
           <div class="g-step"><span class="g-num">1</span><span>Connect your phone and PC to the same Wi-Fi network</span></div>
           <div class="g-step"><span class="g-num">2</span><span>Open the <span class="kbd">Wireless ADB</span> tab and scan the QR code from <span class="kbd">Wireless debugging</span></span></div>
           <div class="g-step"><span class="g-num">3</span><span>Auto-pairs, connects, and scans your battery automatically</span></div>
         </div>
       </div>
+      <div class="guide-card g-usb">
+        <h3>3. iPhone over USB</h3>
+        <div class="g-step"><span class="g-num">1</span><span>Once per PC: install <span class="kbd">Apple Devices</span> from the Microsoft Store, or iTunes, and open it once</span></div>
+        <div class="g-step"><span class="g-num">2</span><span>Plug in the iPhone, unlock it, tap <span class="kbd">Trust</span> and enter its passcode on the phone (auto-scans after that)</span></div>
+        <div class="g-step"><span class="g-num">3</span><span>iPhones do not share a first-use date, RAM or security patch, and some do not share temperature. These show as not available</span></div>
+      </div>
       <div class="card">
-        <div class="tbl-title">3. Battery Health Grading &amp; Saved Reports</div>
+        <div class="tbl-title">4. Battery Health Grading &amp; Saved Reports</div>
         <div class="grade-row">
           <div class="grade-box g1"><div class="gpct">95-100%</div><div class="glbl">Excellent</div></div>
           <div class="grade-box g2"><div class="gpct">85-94%</div><div class="glbl">Normal</div></div>
@@ -2365,7 +2371,9 @@
       ctx.textAlign = "center";
       ctx.textBaseline = "middle";
       ctx.font = chartFont(11);
-      ctx.fillText(liveActive ? "Collecting..." : "Click Start Live", padL + cw / 2, padT + ch / 2);
+      // Ten readings without this value: the phone does not send it
+      const waiting = vals.length >= 10 && !valid.length ? "Not shared by this phone" : "Collecting...";
+      ctx.fillText(liveActive ? waiting : "Click Start Live", padL + cw / 2, padT + ch / 2);
       ctx.restore();
       return;
     }
@@ -2940,10 +2948,17 @@
       if (d.cpu_pct !== null && d.cpu_pct !== undefined) {
         document.getElementById("lvCpuTxt").textContent = `${d.cpu_pct}%`;
         document.getElementById("lvCpuFill").style.width = `${d.cpu_pct}%`;
+      } else {
+        // iPhones do not share it: never leave the last phone's value standing
+        document.getElementById("lvCpuTxt").textContent = "-";
+        document.getElementById("lvCpuFill").style.width = "0%";
       }
       if (d.ram_used_gb !== null && d.ram_total_gb !== null) {
         document.getElementById("lvRamTxt").textContent = `${d.ram_used_gb} / ${d.ram_total_gb} GB (${d.ram_pct}%)`;
         document.getElementById("lvRamFill").style.width = `${d.ram_pct}%`;
+      } else {
+        document.getElementById("lvRamTxt").textContent = "-";
+        document.getElementById("lvRamFill").style.width = "0%";
       }
       document.getElementById("lvEtaTxt").textContent = d.eta_text || "-";
 
@@ -3162,6 +3177,7 @@
 
       document.getElementById("kvModel").textContent = d.kv_model;
       document.getElementById("kvFirmware").textContent = d.stat_firmware || "-";
+      if (d.os_label) document.getElementById("kvOsLabel").textContent = d.os_label;
       document.getElementById("kvOs").textContent = d.kv_os;
       document.getElementById("kvPatch").textContent = d.kv_patch;
       document.getElementById("kvRam").textContent = d.kv_ram;
