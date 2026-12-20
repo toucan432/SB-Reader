@@ -106,8 +106,8 @@ impl Link {
                 "To read iPhones, Windows needs Apple's free software. Install Apple Devices from the Microsoft Store (or iTunes from apple.com), open it once, then plug the iPhone in again.",
             ),
             Link::NotListed => (
-                "iPhone not ready",
-                "Windows sees the iPhone, but Apple's software does not. Unplug it, unlock it and plug it in again. If that does not help, restart the PC.",
+                "Unlock the iPhone",
+                "Unlock the iPhone. If nothing happens, unplug it and plug it in again while it is unlocked. If that does not help, restart the PC.",
             ),
         }
     }
