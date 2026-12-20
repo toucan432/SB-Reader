@@ -1022,7 +1022,7 @@ fn do_refresh_devices(
             if let Some(owner) = extract_owner_from_phone_name(&selected) {
                 emit_ui(&app, "setLabelIfEmpty", vec![json!(owner)]);
             }
-            if !silent {
+            if !silent || (is_iphone(&cur) && !authorized) {
                 let msg = if authorized {
                     format!(
                         "Ready | Connected via {} | Devices: {} | SB-Reader {}",

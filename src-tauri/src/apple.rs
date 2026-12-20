@@ -14,7 +14,7 @@ use idevice::{
     IdeviceError, IdeviceService,
 };
 use plist::{Dictionary, Value};
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::future::Future;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
@@ -360,9 +360,16 @@ fn usable(pf: &PairingFile) -> bool {
         .is_ok()
 }
 
+/// Trust given while the app is open. Only kept in memory.
+static TRUSTED: Mutex<BTreeMap<String, PairingFile>> = Mutex::new(BTreeMap::new());
+
 /// Opens a trusted session; also returns the serial number.
 async fn open_session(prov: &UsbmuxdProvider) -> Result<(LockdownClient, PairingFile, String), Fail> {
-    let pf = prov.get_pairing_file().await.map_err(|_| Fail::Untrusted)?;
+    let given_now = lock(&TRUSTED).get(&prov.udid).cloned();
+    let pf = match given_now {
+        Some(pf) => pf,
+        None => prov.get_pairing_file().await.map_err(|_| Fail::Untrusted)?,
+    };
     if !usable(&pf) {
         return Err(Fail::Untrusted);
     }
@@ -377,8 +384,8 @@ async fn open_session(prov: &UsbmuxdProvider) -> Result<(LockdownClient, Pairing
     Ok((ld, pf, serial))
 }
 
-/// Shows "Trust This Computer?" on the iPhone, waits for the answer and stores
-/// the trust record with Apple's service, as iTunes does.
+/// Shows "Trust This Computer?" on the iPhone, waits for the answer and keeps
+/// the trust record, also with Apple's service, as iTunes does.
 async fn ask_for_trust(prov: &UsbmuxdProvider) -> Result<(), Fail> {
     let addr = service();
     let buid = addr.connect(2).await?.get_buid().await?;
@@ -389,8 +396,13 @@ async fn ask_for_trust(prov: &UsbmuxdProvider) -> Result<(), Fail> {
         return Err(Fail::Other("unexpected device key".into()));
     }
     let record = ld.pair(new_host_id(), buid, None).await?;
-    let bytes = record.serialize()?;
-    addr.connect(3).await?.save_pair_record(&prov.udid, bytes).await?;
+    let bytes = record.clone().serialize()?;
+    lock(&TRUSTED).insert(prov.udid.clone(), record);
+    // Saves asking again next time. It fails when a tool with admin rights, such
+    // as 3uTools, left an older record that Apple's service may not replace.
+    if let Ok(mut mux) = addr.connect(3).await {
+        let _ = mux.save_pair_record(&prov.udid, bytes).await;
+    }
     Ok(())
 }
 
