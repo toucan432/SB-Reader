@@ -9,8 +9,11 @@ https://www.apache.org/licenses/LICENSE-2.0
 
 ## idevice
 
-iPhones are read with the open source Rust library `idevice` by Jackson Coxson, under
+iPhones are read and restored with the open source Rust library `idevice` by Jackson Coxson, under
 the MIT licence: https://github.com/jkcoxson/idevice
+
+iPhones in recovery mode are reached with the open source Rust library `nusb` by Kevin
+Mehall, under the Apache License 2.0 or the MIT licence: https://github.com/kevinmehall/nusb
 
 No Apple software is included. Reading an iPhone needs Apple's own USB service, which
 comes with Apple Devices or iTunes and is installed separately.
@@ -18,5 +21,9 @@ comes with Apple Devices or iTunes and is installed separately.
 ## Data and network use
 
 SB-Reader runs locally. Reports, logs and CSV files stay in the folder you choose.
-The only network request is the optional update check, which asks GitHub for the
-latest SB-Reader release. No device data is sent.
+The optional update check asks GitHub for the latest SB-Reader release and sends no device
+data.
+
+Only when you use iPhone Restore, SB-Reader contacts Apple: it looks up and downloads the
+newest iOS from Apple's servers, and sends Apple the chip details and chip number (ECID)
+of the iPhone, because Apple has to allow every restore.

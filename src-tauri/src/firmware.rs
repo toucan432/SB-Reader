@@ -8,6 +8,7 @@
 //! 3. `download` fetches the file, can be stopped and resumed, and only hands it
 //!    over once its size and checksum match what Apple published.
 
+use serde::{Deserialize, Serialize};
 use sha1::{Digest, Sha1};
 use sha2::Sha256;
 use std::fmt;
@@ -70,7 +71,7 @@ fn gb(bytes: u64) -> f64 {
 }
 
 /// One iOS version for one model, as Apple publishes it.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Release {
     pub model: String,
     pub version: String,
@@ -309,7 +310,7 @@ pub fn signing(release: &Release, board: u64, chip: u64) -> Result<Signing, Fail
 }
 
 /// Status 94 is Apple's "this device isn't eligible for the requested build".
-fn refused(error: &str) -> Signing {
+pub fn refused(error: &str) -> Signing {
     let status: Option<String> = error
         .split("STATUS=")
         .nth(1)
@@ -544,6 +545,23 @@ fn fetch(
     file.sync_all().map_err(disk)
 }
 
+/// How much of a release is already in `folder`, in bytes.
+pub fn progress_on_disk(release: &Release, folder: &Path) -> u64 {
+    let name = file_name(release);
+    let size = |name: &str| fs::metadata(folder.join(name)).map(|m| m.len()).ok();
+    size(&name)
+        .or_else(|| size(&format!("{name}.part")))
+        .unwrap_or(0)
+}
+
+/// Checks a downloaded file against what Apple published.
+pub fn verify(path: &Path, release: &Release) -> Result<bool, Fail> {
+    if release.sha1.is_none() && release.sha256.is_none() {
+        return Err(Fail::BadAnswer("no checksum".into()));
+    }
+    matches(path, release, &AtomicBool::new(false))
+}
+
 /// Compares a file with the size and every checksum Apple published for it.
 fn matches(path: &Path, release: &Release, stop: &AtomicBool) -> Result<bool, Fail> {
     let disk = |e: io::Error| Fail::Disk(e.to_string());
@@ -574,7 +592,7 @@ fn matches(path: &Path, release: &Release, stop: &AtomicBool) -> Result<bool, Fa
 }
 
 /// A name of our own making: nothing from the web ends up in a path.
-fn file_name(release: &Release) -> String {
+pub fn file_name(release: &Release) -> String {
     let clean = |s: &str| -> String {
         s.chars()
             .map(|c| {
@@ -604,7 +622,7 @@ fn file_name(release: &Release) -> String {
 
 /// Free bytes on the drive that holds `folder`, if the system can tell.
 #[cfg(windows)]
-fn free_space(folder: &Path) -> Option<u64> {
+pub fn free_space(folder: &Path) -> Option<u64> {
     use std::os::windows::ffi::OsStrExt;
     #[link(name = "kernel32")]
     extern "system" {
@@ -631,7 +649,7 @@ fn free_space(folder: &Path) -> Option<u64> {
 }
 
 #[cfg(not(windows))]
-fn free_space(_folder: &Path) -> Option<u64> {
+pub fn free_space(_folder: &Path) -> Option<u64> {
     None
 }
 
