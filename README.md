@@ -109,7 +109,7 @@ You need Rust and the Visual Studio C++ build tools. The script tells you how to
 
 It checks that the version numbers match, bundles `adb`, runs the tests, makes an optimized release
 build and prints each installer's size and SHA-256. For a dev run with hot reload:
-`cd src-tauri; cargo tauri dev`. On Linux, run `./build_linux.sh`.
+`cd src-tauri; cargo tauri dev`.
 
 ### Releases
 
