@@ -447,6 +447,8 @@ fn serve(mut s: TcpStream, ending: Option<Dictionary>, told: Log) {
                     ("Progress", 40u64.into()),
                 ]);
                 write_msg(&mut s, progress);
+                // A real phone takes its time between two messages
+                std::thread::sleep(Duration::from_millis(200));
                 match ending.clone() {
                     Some(end) => write_msg(&mut s, end),
                     None => return, // cable pulled

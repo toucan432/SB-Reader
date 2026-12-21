@@ -2301,7 +2301,6 @@ dependencies = [
  "once_cell",
  "rustix",
  "slab",
- "tokio",
  "wasm-bindgen",
  "wasm-bindgen-futures",
  "web-sys",

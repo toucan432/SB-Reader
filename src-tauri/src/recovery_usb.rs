@@ -7,8 +7,8 @@ use idevice::restore::recovery::{
 };
 use idevice::restore::RestoreError;
 use idevice::IdeviceError;
-use nusb::transfer::{Buffer, Bulk, ControlIn, ControlOut, ControlType, Out, Recipient};
 use nusb::MaybeFuture;
+use std::sync::Arc;
 use std::time::Duration;
 
 const APPLE: u16 = 0x05AC;
@@ -59,72 +59,94 @@ fn usb_err(e: impl std::fmt::Display) -> IdeviceError {
     IdeviceError::Restore(RestoreError::Recovery(format!("usb: {e}")))
 }
 
-/// Opens the phone with exactly this ECID, or waits for it. Other phones are
-/// never opened.
+/// Opens the phone with exactly this ECID, or waits for it. The number is read
+/// over the same connection that is used afterwards; any other phone is let go
+/// again without being told anything.
 pub async fn open(ecid: u64, wait: Duration) -> Result<Box<dyn RecoveryTransport>, IdeviceError> {
     let end = tokio::time::Instant::now() + wait;
     let mut last = None;
     loop {
-        for info in nusb::list_devices().await.map_err(usb_err)? {
-            let serial = info.serial_number().unwrap_or_default();
-            if info.vendor_id() != APPLE
-                || waiting(info.product_id(), serial).map(|w| w.ecid) != Some(ecid)
-            {
-                continue;
-            }
+        for (path, product_id) in apple_driver::doors() {
             // Just after a restart Windows may still be setting the phone up
-            match info.open().await {
-                Ok(device) => {
-                    return Ok(Box::new(Link {
-                        device,
-                        parts: Vec::new(),
-                        product_id: info.product_id(),
-                        serial: tidy(serial),
-                    }))
+            match Link::open(path, product_id).await {
+                Ok(link) if waiting(product_id, &link.serial).map(|w| w.ecid) == Some(ecid) => {
+                    return Ok(Box::new(link))
                 }
-                Err(e) => last = Some(usb_err(e)),
+                Ok(_) => {}
+                Err(e) => last = Some(e),
             }
         }
         if tokio::time::Instant::now() >= end {
-            return Err(last.unwrap_or(IdeviceError::DeviceNotFound));
+            // Say "not there" only if it really is not
+            let there = list().iter().any(|w| w.ecid == ecid);
+            return Err(last.filter(|_| there).unwrap_or(IdeviceError::DeviceNotFound));
         }
         tokio::time::sleep(Duration::from_millis(500)).await;
     }
 }
 
+#[derive(Debug)]
 struct Link {
-    device: nusb::Device,
-    /// Windows only allows transfers through a claimed interface
-    parts: Vec<nusb::Interface>,
+    door: Arc<std::fs::File>,
     product_id: u16,
     serial: String,
 }
 
-impl std::fmt::Debug for Link {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "Link({:#06x})", self.product_id)
-    }
-}
+/// What the phone says about itself. Byte 16 is the number of the text with its
+/// chip, board and ECID.
+const ABOUT: ControlSetup = ControlSetup { request_type: 0x80, request: 6, value: 0x0100, index: 0 };
+const ABOUT_LEN: u16 = 18;
 
-fn kind(request_type: u8) -> (ControlType, Recipient) {
-    let control = match (request_type >> 5) & 0b11 {
-        0 => ControlType::Standard,
-        1 => ControlType::Class,
-        _ => ControlType::Vendor,
-    };
-    let to = match request_type & 0x1F {
-        0 => Recipient::Device,
-        1 => Recipient::Interface,
-        2 => Recipient::Endpoint,
-        _ => Recipient::Other,
-    };
-    (control, to)
+fn text_number(n: u8) -> ControlSetup {
+    ControlSetup { value: 0x0300 | u16::from(n), index: 0x0409, ..ABOUT }
 }
 
 impl Link {
-    fn main(&self) -> Result<nusb::Interface, IdeviceError> {
-        self.parts.first().cloned().ok_or_else(|| usb_err("not claimed"))
+    async fn open(path: String, product_id: u16) -> Result<Link, IdeviceError> {
+        let door = tokio::task::spawn_blocking(move || apple_driver::open(&path))
+            .await
+            .map_err(usb_err)?
+            .map_err(usb_err)?;
+        let mut link = Link { door: Arc::new(door), product_id, serial: String::new() };
+        let about = link.control_in(ABOUT, ABOUT_LEN, 2_000).await?;
+        let number = *about.get(16).ok_or_else(|| usb_err("the phone's answer was cut off"))?;
+        let text = link.control_in(text_number(number), 255, 2_000).await?;
+        let units: Vec<u16> = text.chunks_exact(2).skip(1).map(|c| u16::from_le_bytes([c[0], c[1]])).collect();
+        link.serial = String::from_utf16_lossy(&units);
+        Ok(link)
     }
+
+    /// Sends a request to Apple's driver and returns what it answers.
+    async fn ask(&self, code: u32, data: Vec<u8>, timeout_ms: u32) -> Result<Vec<u8>, IdeviceError> {
+        let door = self.door.clone();
+        tokio::task::spawn_blocking(move || apple_driver::ask(&door, code, data, timeout_ms))
+            .await
+            .map_err(usb_err)?
+            .map_err(usb_err)
+    }
+
+    async fn control(&self, setup: ControlSetup, length: u16, data: &[u8], timeout_ms: u32) -> Result<Vec<u8>, IdeviceError> {
+        let mut answer = self.ask(apple_driver::CONTROL, control_packet(setup, length, data), timeout_ms).await?;
+        if answer.len() < HEAD {
+            return Err(usb_err("the phone's answer was cut off"));
+        }
+        answer.drain(..HEAD);
+        answer.truncate(length.into());
+        Ok(answer)
+    }
+}
+
+const HEAD: usize = 8;
+
+/// The standard eight bytes of a USB request, then the data or room for it
+fn control_packet(setup: ControlSetup, length: u16, data: &[u8]) -> Vec<u8> {
+    let mut packet = vec![setup.request_type, setup.request];
+    for word in [setup.value, setup.index, length] {
+        packet.extend_from_slice(&word.to_le_bytes());
+    }
+    packet.extend_from_slice(data);
+    packet.resize(HEAD + usize::from(length), 0);
+    packet
 }
 
 impl RecoveryTransport for Link {
@@ -135,19 +157,8 @@ impl RecoveryTransport for Link {
         timeout_ms: u32,
     ) -> RecoveryFuture<'a, usize> {
         Box::pin(async move {
-            let (control_type, recipient) = kind(setup.request_type);
-            let out = ControlOut {
-                control_type,
-                recipient,
-                request: setup.request,
-                value: setup.value,
-                index: setup.index,
-                data,
-            };
-            self.main()?
-                .control_out(out, Duration::from_millis(timeout_ms.into()))
-                .await
-                .map_err(usb_err)?;
+            let length = u16::try_from(data.len()).map_err(usb_err)?;
+            self.control(setup, length, data, timeout_ms).await?;
             Ok(data.len())
         })
     }
@@ -158,46 +169,17 @@ impl RecoveryTransport for Link {
         length: u16,
         timeout_ms: u32,
     ) -> RecoveryFuture<'a, Vec<u8>> {
-        Box::pin(async move {
-            let (control_type, recipient) = kind(setup.request_type);
-            let ask = ControlIn {
-                control_type,
-                recipient,
-                request: setup.request,
-                value: setup.value,
-                index: setup.index,
-                length,
-            };
-            self.main()?
-                .control_in(ask, Duration::from_millis(timeout_ms.into()))
-                .await
-                .map_err(usb_err)
-        })
+        Box::pin(self.control(setup, length, &[], timeout_ms))
     }
 
+    /// The driver has a single upload channel
     fn bulk_out<'a>(
         &'a mut self,
-        endpoint: u8,
+        _endpoint: u8,
         data: &'a [u8],
         timeout_ms: u32,
     ) -> RecoveryFuture<'a, usize> {
-        Box::pin(async move {
-            let mut pipe = None;
-            for part in self.parts.iter().rev() {
-                if let Ok(p) = part.endpoint::<Bulk, Out>(endpoint) {
-                    pipe = Some(p);
-                    break;
-                }
-            }
-            let mut pipe = pipe.ok_or_else(|| usb_err("no upload channel"))?;
-            pipe.submit(Buffer::from(data.to_vec()));
-            let wait = Duration::from_millis(timeout_ms.into());
-            let done = tokio::time::timeout(wait, pipe.next_complete())
-                .await
-                .map_err(|_| usb_err("the phone stopped answering"))?;
-            done.status.map_err(usb_err)?;
-            Ok(data.len())
-        })
+        Box::pin(async move { Ok(self.ask(apple_driver::UPLOAD, data.to_vec(), timeout_ms).await?.len()) })
     }
 
     fn serial_number(&mut self) -> RecoveryFuture<'_, String> {
@@ -209,50 +191,65 @@ impl RecoveryTransport for Link {
         self.product_id
     }
 
-    /// Windows has already done this
+    /// Apple's driver has already done this and the next one
     fn set_configuration(&mut self, _configuration: u8) -> RecoveryFuture<'_, ()> {
         Box::pin(async { Ok(()) })
     }
 
-    fn claim_interface(&mut self, interface: u8, alt_setting: u8) -> RecoveryFuture<'_, ()> {
-        Box::pin(async move {
-            let part = self.device.claim_interface(interface).await.map_err(usb_err)?;
-            if alt_setting != 0 {
-                part.set_alt_setting(alt_setting).await.map_err(usb_err)?;
-            }
-            self.parts.push(part);
-            Ok(())
-        })
+    fn claim_interface(&mut self, _interface: u8, _alt_setting: u8) -> RecoveryFuture<'_, ()> {
+        Box::pin(async { Ok(()) })
     }
 
-    /// Only DFU mode needs this, after an upload. Windows has no general USB
-    /// reset, so Apple's driver is asked to do it.
+    /// Only DFU mode needs this, after an upload. The phone leaves while it is
+    /// being asked, so an error says nothing.
     fn reset(&mut self) -> RecoveryFuture<'_, ()> {
-        self.parts.clear();
-        let id = format!("pid_{:04x}", self.product_id);
-        let ecid = DeviceInfo::parse(&self.serial.to_ascii_uppercase()).ecid;
         Box::pin(async move {
-            // The channel closes a moment after it is given back
-            tokio::time::sleep(Duration::from_millis(200)).await;
-            ecid.is_some_and(|e| reset_port(&id, e))
-                .then_some(())
-                .ok_or_else(|| usb_err("the phone could not be restarted"))
+            let _ = self.ask(apple_driver::RESET, Vec::new(), 10_000).await;
+            Ok(())
         })
     }
 }
 
+/// The product number in a device path like `\\?\usb#vid_05ac&pid_1281&mi_00#...`
+fn product_in(path: &str) -> Option<u16> {
+    let path = path.to_ascii_lowercase();
+    let id = path.split_once("vid_05ac&pid_")?.1.get(..4)?;
+    u16::from_str_radix(id, 16).ok()
+}
+
+/// Apple's Windows driver keeps iPhones in these modes to itself. It has one way
+/// in for recovery mode and one for DFU mode, with its own request numbers.
 #[cfg(windows)]
-fn reset_port(id: &str, ecid: u64) -> bool {
+mod apple_driver {
+    use super::{product_in, Mode};
     use std::ffi::c_void;
+    use std::fs::File;
+    use std::io::Error;
     use std::os::windows::{fs::OpenOptionsExt, io::AsRawHandle};
+
+    pub const CONTROL: u32 = 0x2200A0;
+    pub const UPLOAD: u32 = 0x2201B6;
+    pub const RESET: u32 = 0x22000C;
+
+    /// {ed82a167-d61a-4af6-9ab6-11e52236c576}
+    const RECOVERY: [u8; 16] = [
+        0x67, 0xA1, 0x82, 0xED, 0x1A, 0xD6, 0xF6, 0x4A, 0x9A, 0xB6, 0x11, 0xE5, 0x22, 0x36, 0xC5, 0x76,
+    ];
+    /// {b8085869-feb9-404b-8cb1-1e5c14fa8c54}
+    const DFU: [u8; 16] = [
+        0x69, 0x58, 0x08, 0xB8, 0xB9, 0xFE, 0x4B, 0x40, 0x8C, 0xB1, 0x1E, 0x5C, 0x14, 0xFA, 0x8C, 0x54,
+    ];
+
+    #[repr(C)]
+    struct Overlapped {
+        internal: [usize; 2],
+        offset: [u32; 2],
+        event: *mut c_void,
+    }
+
     #[link(name = "cfgmgr32")]
     extern "system" {
-        fn CM_Get_Device_Interface_List_SizeW(
-            len: *mut u32,
-            class: *const [u8; 16],
-            device: *const u16,
-            flags: u32,
-        ) -> u32;
+        fn CM_Get_Device_Interface_List_SizeW(len: *mut u32, class: *const [u8; 16], device: *const u16, flags: u32) -> u32;
         fn CM_Get_Device_Interface_ListW(
             class: *const [u8; 16],
             device: *const u16,
@@ -261,71 +258,115 @@ fn reset_port(id: &str, ecid: u64) -> bool {
             flags: u32,
         ) -> u32;
     }
+
     #[link(name = "kernel32")]
     extern "system" {
+        fn CreateEventW(security: *const c_void, manual: i32, set: i32, name: *const u16) -> *mut c_void;
+        fn CloseHandle(handle: *mut c_void) -> i32;
+        fn WaitForSingleObject(handle: *mut c_void, ms: u32) -> u32;
+        fn CancelIoEx(file: *mut c_void, overlapped: *mut Overlapped) -> i32;
+        fn GetOverlappedResult(file: *mut c_void, overlapped: *mut Overlapped, count: *mut u32, wait: i32) -> i32;
         fn DeviceIoControl(
-            device: *mut c_void,
+            file: *mut c_void,
             code: u32,
             input: *const c_void,
             input_len: u32,
             output: *mut c_void,
             output_len: u32,
             returned: *mut u32,
-            overlapped: *mut c_void,
+            overlapped: *mut Overlapped,
         ) -> i32;
     }
-    /// {664be590-54bd-4964-8a8c-6cd1314f6dc2}, from Apple's driver
-    const CLASS: [u8; 16] = [
-        0x90, 0xE5, 0x4B, 0x66, 0xBD, 0x54, 0x64, 0x49, 0x8A, 0x8C, 0x6C, 0xD1, 0x31, 0x4F, 0x6D, 0xC2,
-    ];
-    const RESET: u32 = 0x22000C;
-    let mut len = 0u32;
-    // SAFETY: the second call gets a buffer of exactly the length passed with it.
-    let list = unsafe {
-        if CM_Get_Device_Interface_List_SizeW(&mut len, &CLASS, std::ptr::null(), 0) != 0 || len == 0 {
-            return false;
-        }
-        let mut buf = vec![0u16; len as usize];
-        if CM_Get_Device_Interface_ListW(&CLASS, std::ptr::null(), buf.as_mut_ptr(), len, 0) != 0 {
-            return false;
-        }
-        buf
-    };
-    list.split(|c| *c == 0).any(|path| {
-        let path = String::from_utf16_lossy(path);
-        // The path holds the phone's ID text, so no other phone can match
-        let text = path.split('#').nth(2).unwrap_or_default().to_ascii_uppercase();
-        if !path.to_ascii_lowercase().contains(id) || DeviceInfo::parse(&tidy(&text)).ecid != Some(ecid) {
-            return false;
-        }
-        let Ok(device) = std::fs::OpenOptions::new()
+
+    fn paths(class: &[u8; 16]) -> Vec<String> {
+        let mut len = 0u32;
+        // SAFETY: the second call gets a buffer of exactly the length passed with it.
+        let buf = unsafe {
+            if CM_Get_Device_Interface_List_SizeW(&mut len, class, std::ptr::null(), 0) != 0 || len == 0 {
+                return Vec::new();
+            }
+            let mut buf = vec![0u16; len as usize];
+            if CM_Get_Device_Interface_ListW(class, std::ptr::null(), buf.as_mut_ptr(), len, 0) != 0 {
+                return Vec::new();
+            }
+            buf
+        };
+        buf.split(|c| *c == 0).filter(|p| !p.is_empty()).map(String::from_utf16_lossy).collect()
+    }
+
+    /// Every way in, with the product number. In recovery mode the second one
+    /// also shows up, for something else, so each is only used for its own mode.
+    pub fn doors() -> Vec<(String, u16)> {
+        let of = |class, recovery: bool| {
+            paths(class).into_iter().filter_map(move |path| {
+                let id = product_in(&path)?;
+                (Mode::from_product_id(id)?.is_recovery() == recovery).then_some((path, id))
+            })
+        };
+        of(&RECOVERY, true).chain(of(&DFU, false)).collect()
+    }
+
+    pub fn open(path: &str) -> Result<File, Error> {
+        const FILE_FLAG_OVERLAPPED: u32 = 0x4000_0000;
+        std::fs::OpenOptions::new()
             .read(true)
             .write(true)
             .share_mode(3)
-            .open(&path)
-        else {
-            return false;
-        };
-        let mut returned = 0u32;
-        // SAFETY: the handle is open for the whole call and no buffers are passed.
+            .custom_flags(FILE_FLAG_OVERLAPPED)
+            .open(path)
+    }
+
+    /// One request. `data` is both what is sent and the room for the answer.
+    pub fn ask(door: &File, code: u32, mut data: Vec<u8>, timeout_ms: u32) -> Result<Vec<u8>, Error> {
+        const PENDING: i32 = 997;
+        let file = door.as_raw_handle();
+        let len = data.len() as u32;
+        let mut count = 0u32;
+        // SAFETY: `data` and `state` outlive the request. After a timeout it is
+        // cancelled, and the last call waits until Windows is done with both.
         unsafe {
-            DeviceIoControl(
-                device.as_raw_handle(),
-                RESET,
-                std::ptr::null(),
-                0,
-                std::ptr::null_mut(),
-                0,
-                &mut returned,
-                std::ptr::null_mut(),
-            ) != 0
+            let event = CreateEventW(std::ptr::null(), 1, 0, std::ptr::null());
+            if event.is_null() {
+                return Err(Error::last_os_error());
+            }
+            let mut state = Overlapped { internal: [0; 2], offset: [0; 2], event };
+            let room = data.as_mut_ptr().cast::<c_void>();
+            let started = DeviceIoControl(file, code, room, len, room, len, std::ptr::null_mut(), &mut state) != 0;
+            let mut result = if started { Ok(()) } else { Err(Error::last_os_error()) };
+            if started || matches!(&result, Err(e) if e.raw_os_error() == Some(PENDING)) {
+                let late = WaitForSingleObject(event, timeout_ms) != 0;
+                if late {
+                    CancelIoEx(file, &mut state);
+                }
+                result = match GetOverlappedResult(file, &mut state, &mut count, 1) {
+                    0 if late => Err(Error::other("the phone stopped answering")),
+                    0 => Err(Error::last_os_error()),
+                    _ => Ok(()),
+                };
+            }
+            CloseHandle(event);
+            result?;
         }
-    })
+        data.truncate(count as usize);
+        Ok(data)
+    }
 }
 
 #[cfg(not(windows))]
-fn reset_port(_id: &str, _ecid: u64) -> bool {
-    false
+mod apple_driver {
+    use std::{fs::File, io::Error};
+    pub const CONTROL: u32 = 0;
+    pub const UPLOAD: u32 = 0;
+    pub const RESET: u32 = 0;
+    pub fn doors() -> Vec<(String, u16)> {
+        Vec::new()
+    }
+    pub fn open(_path: &str) -> Result<File, Error> {
+        Err(Error::other("only on Windows"))
+    }
+    pub fn ask(_door: &File, _code: u32, _data: Vec<u8>, _timeout_ms: u32) -> Result<Vec<u8>, Error> {
+        Err(Error::other("only on Windows"))
+    }
 }
 
 #[cfg(test)]
@@ -342,6 +383,35 @@ mod tests {
         }
         let dfu = waiting(0x1227, "CPID:8015_BDID:0A_ECID:001122334455AABB_SRTG:[IBOOT-3332.0.0.1.23]").unwrap();
         assert!(dfu.dfu && dfu.serial.is_none());
+    }
+
+    /// Asks an iPhone in recovery mode for its version and changes nothing:
+    /// `cargo test --lib live_recovery -- --ignored --nocapture`
+    #[test]
+    #[ignore = "needs an iPhone in recovery mode"]
+    fn live_recovery_answers() {
+        let found = list();
+        assert_eq!(found.len(), 1, "exactly one iPhone in recovery mode");
+        let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
+        runtime.block_on(async {
+            let link = open(found[0].ecid, Duration::from_secs(5)).await.unwrap();
+            let mut phone = idevice::restore::RecoveryDevice::new(link).await.unwrap();
+            let info = phone.info();
+            println!("chip {:x?} board {:x?}", info.cpid, info.bdid);
+            println!("nonces: {} {}", info.ap_nonce.is_some(), info.sep_nonce.is_some());
+            let version = phone.getenv("build-version").await.unwrap();
+            println!("build-version {}", String::from_utf8_lossy(&version));
+        });
+    }
+
+    #[test]
+    fn requests_are_packed_the_way_the_driver_wants_them() {
+        let setup = ControlSetup::new(0x40, 1, 0x0203, 0x0405);
+        assert_eq!(control_packet(setup, 2, b"ab"), [0x40, 1, 3, 2, 5, 4, 2, 0, b'a', b'b']);
+        assert_eq!(control_packet(text_number(3), 3, &[]), [0x80, 6, 3, 3, 9, 4, 3, 0, 0, 0, 0]);
+        let path = r"\\?\USB#VID_05AC&PID_1281&MI_00#6&1a2b3c&0&0000#{ed82a167-d61a-4af6-9ab6-11e52236c576}\x";
+        assert_eq!(product_in(path), Some(0x1281));
+        assert_eq!(product_in(r"\\?\USB#VID_18D1&PID_4EE7#1"), None);
     }
 
     #[test]
