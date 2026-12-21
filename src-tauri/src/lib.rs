@@ -1,5 +1,8 @@
 mod adb;
 mod apple;
+// Not used by the app yet: restoring iPhones is still being built.
+#[allow(dead_code)]
+mod firmware;
 mod models;
 mod parser;
 mod pdf;
