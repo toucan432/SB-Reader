@@ -3,14 +3,14 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>SB-Reader: read battery health from Samsung and Pixel phones</title>
-<meta name="description" content="Free Windows program that reads battery health, charge cycles, capacity and first-use date from Samsung Galaxy and Google Pixel phones, and graphs charging power while the phone is plugged in.">
+<title>SB-Reader: read battery health from iPhone, Samsung and Pixel phones</title>
+<meta name="description" content="Free Windows program that reads battery health, charge cycles and capacity from Samsung Galaxy, Google Pixel and Lightning iPhones, and graphs charging power while the phone is plugged in.">
 <link rel="canonical" href="https://toucan432.github.io/SB-Reader/">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="SB-Reader">
 <meta property="og:url" content="https://toucan432.github.io/SB-Reader/">
-<meta property="og:title" content="SB-Reader: read battery health from Samsung and Pixel phones">
-<meta property="og:description" content="Free Windows program. Plug in the phone and read its battery health, charge cycles, capacity and first-use date.">
+<meta property="og:title" content="SB-Reader: read battery health from iPhone, Samsung and Pixel phones">
+<meta property="og:description" content="Free Windows program. Plug in the phone and read its battery health, charge cycles and capacity.">
 <meta property="og:image" content="https://toucan432.github.io/SB-Reader/img/overview.png">
 <meta property="og:image:width" content="1422">
 <meta property="og:image:height" content="754">
@@ -105,8 +105,8 @@
 
 <main>
   <div class="intro">
-    <h1>SB-Reader reads the battery health and charge cycles of a Samsung or Pixel phone.</h1>
-    <p>It is a free Windows program. Plug the phone in with a USB cable and it shows the health percentage, cycle count, capacity and the date the phone was first used. While the phone stays plugged in, it graphs how much power is going in.</p>
+    <h1>SB-Reader reads the battery health and charge cycles of an iPhone, Samsung or Pixel.</h1>
+    <p>It is a free Windows program. Plug the phone in with a USB cable and it shows the health percentage, cycle count and capacity. While the phone stays plugged in, it graphs how much power is going in.</p>
     <p>Nothing gets installed on the phone.</p>
     <div class="get">
       <a class="main" id="dl" href="https://github.com/toucan432/SB-Reader/releases/latest">Download for Windows</a>
@@ -140,7 +140,7 @@
   <section id="charging">
     <h2>Charging faults</h2>
     <div>
-      <p>The Live tab graphs watts, milliamps, volts and battery temperature every 1, 2 or 5 seconds. Swap the cable or the charger while you watch. If the numbers stay low with ones you know are good, look at the port.</p>
+      <p>The Live tab graphs watts, milliamps, volts and battery temperature. Swap the cable or the charger while you watch. If the numbers stay low with ones you know are good, look at the port.</p>
       <figure>
         <a href="img/live.png"><picture>
           <source media="(max-width: 760px)" srcset="img/live-phone.png" width="473" height="226">
@@ -155,7 +155,7 @@
   <section id="records">
     <h2>Keeping records</h2>
     <div>
-      <p>Every scan is saved as a text file you can keep with the repair ticket, and added as a row to a CSV that opens in Excel. With a pile of phones to check in, plug them in one after another and each one is scanned when it connects.</p>
+      <p>Every scan is saved as a text file you can keep with the repair ticket, and added as a row to a CSV that opens in Excel. <b>Save PDF</b> makes a one-page battery report for the customer, with your shop name on it. With a pile of phones to check in, plug them in one after another and each one is scanned when it connects.</p>
       <figure>
         <a href="img/report.png"><picture>
           <source media="(max-width: 760px)" srcset="img/report-phone.png" width="1116" height="1215">
@@ -172,10 +172,11 @@
     <div>
       <ol>
         <li>Run the installer. Windows may say it's from an unknown publisher, because it <a href="#faq-verify">isn't signed yet</a>. Click <b>More info</b>, then <b>Run anyway</b>.</li>
-        <li>On the phone, open <b>Settings &gt; About phone</b> and tap <b>Build number</b> seven times. On a Samsung it's one level deeper, under <b>Software information</b>.</li>
+        <li>On an Android phone, open <b>Settings &gt; About phone</b> and tap <b>Build number</b> seven times. On a Samsung it's one level deeper, under <b>Software information</b>.</li>
         <li>Go to <b>Developer options</b> and turn on <b>USB debugging</b>.</li>
         <li>Plug the phone in and tap <b>Allow</b> when it asks.</li>
       </ol>
+      <p><b>For an iPhone</b>, skip the Android steps. Install Apple's free <b>Apple Devices</b> app from the Microsoft Store, or iTunes, and open it once. Then plug the iPhone in, unlock it and tap <b>Trust</b>.</p>
       <p>On Android 11 and later you can skip the cable and pair over Wi-Fi from the Wireless ADB tab.</p>
     </div>
   </section>
@@ -183,9 +184,10 @@
   <section id="compatibility">
     <h2>Phones that work</h2>
     <div>
-      <p><b>Samsung Galaxy and Google Pixel:</b> everything on this page.</p>
+      <p><b>Samsung Galaxy and Google Pixel:</b> everything on this page, plus the date the phone was first used when it is on record.</p>
       <p><b>Other Android phones:</b> the live graphs work. Health and cycles only show up if the manufacturer makes them available.</p>
-      <p><b>iPhone:</b> not supported.</p>
+      <p><b>iPhone 5s to iPhone 14 (Lightning port):</b> health, cycles, capacity and the live graphs. Some do not report temperature, and none report a first-use date.</p>
+      <p><b>iPhone 15 and later (USB-C):</b> not supported yet.</p>
     </div>
   </section>
 
