@@ -2106,9 +2106,7 @@ async fn restore_latest() -> Value {
 #[tauri::command]
 async fn restore_download(app: AppHandle) -> Value {
     off_thread(move || {
-        restore::download(&restore::chosen()?, |done, total| {
-            emit_ui(&app, "restoreDownload", vec![json!(done), json!(total)]);
-        })?;
+        restore::download(&restore::chosen()?, &mut |v| emit_ui(&app, "restoreStep", vec![v]))?;
         Ok(Value::Null)
     })
     .await
@@ -2120,9 +2118,9 @@ fn restore_stop_download() {
 }
 
 #[tauri::command]
-async fn restore_start(app: AppHandle, id: String, choice: restore::Choice, typed: String) -> Value {
+async fn restore_start(app: AppHandle, id: String, choice: restore::Choice, confirmed: bool) -> Value {
     off_thread(move || {
-        restore::start(&id, choice, &typed, |v| emit_ui(&app, "restoreStep", vec![v]))?;
+        restore::flash(&id, choice, confirmed, &mut |v| emit_ui(&app, "restoreStep", vec![v]))?;
         Ok(Value::Null)
     })
     .await
@@ -2135,10 +2133,11 @@ async fn restore_exit() -> Value {
 
 #[tauri::command]
 async fn restore_mode() -> Value {
-    off_thread(|| Ok(json!(restore::quick_mode()))).await
+    off_thread(|| Ok(restore::plugged())).await
 }
 
-#[cfg_attr(mobile, tauri::mobile_entry_point)]pub fn run() {
+#[cfg_attr(mobile, tauri::mobile_entry_point)]
+pub fn run() {
     // The second copy of the app, without a window, that restores an iPhone
     if std::env::args().nth(1).as_deref() == Some(restore::WORKER_ARG) {
         restore::worker();

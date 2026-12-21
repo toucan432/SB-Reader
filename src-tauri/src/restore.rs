@@ -132,16 +132,10 @@ pub struct Target {
 }
 
 impl Target {
-    /// What has to be typed before an erase
-    pub fn code(&self) -> String {
-        match &self.serial {
-            Some(s) if s.chars().count() >= 4 => s
-                .chars()
-                .skip(s.chars().count() - 4)
-                .collect::<String>()
-                .to_uppercase(),
-            _ => "ERASE".into(),
-        }
+    /// Enough of the serial number to tell phones apart
+    fn serial_end(&self) -> Option<String> {
+        let serial: Vec<char> = self.serial.as_ref()?.chars().collect();
+        (serial.len() >= 4).then(|| serial[serial.len() - 4..].iter().collect())
     }
 
     pub fn payload(&self) -> Value {
@@ -149,8 +143,7 @@ impl Target {
             "mode": self.mode,
             "name": apple::marketing_name(&self.model),
             "id": format!("{:016X}", self.ecid),
-            "code": self.code(),
-            "has_serial": self.serial.is_some(),
+            "serial_end": self.serial_end(),
             "ios": self.ios,
             "battery": self.battery,
             "find_my": self.find_my,
@@ -283,23 +276,42 @@ pub fn stop_download() {
     STOP_DOWNLOAD.store(true, Ordering::Relaxed);
 }
 
-pub fn download(target: &Target, mut progress: impl FnMut(u64, u64)) -> Result<(), String> {
+/// Fetches the newest iOS, or checks the file that is already there. Reports the
+/// text to show, and the percentage while downloading.
+pub fn download(target: &Target, say: &mut dyn FnMut(Value)) -> Result<(), String> {
     if DOWNLOADING.swap(true, Ordering::SeqCst) {
         return Err("iOS is already being downloaded.".into());
     }
     let _clear = Clear(&DOWNLOADING);
     STOP_DOWNLOAD.store(false, Ordering::Relaxed);
+    say(json!({ "stage": Stage::Untouched, "text": "Asking Apple for the newest iOS" }));
     let release = firmware::newest(&target.model).map_err(|e| e.to_string())?;
+    let signing = firmware::signing(&release, target.board, target.chip).map_err(|e| e.to_string())?;
+    if signing == Signing::No {
+        return Err("Apple does not allow this iOS version right now. Try again later.".into());
+    }
+    let checking = json!({ "stage": Stage::Untouched, "text": "Checking the iOS file", "can_stop": true });
+    say(checking.clone());
     let mut last = 0;
     firmware::download(&release, &ios_folder()?, &STOP_DOWNLOAD, &mut |done, total| {
-        // A few updates per percent are plenty
-        if done == total || done.saturating_sub(last) >= total / 400 {
+        if done == total {
+            say(checking.clone());
+        } else if last == 0 || done.saturating_sub(last) >= total / 400 {
+            // A few updates per percent are plenty
             last = done;
-            progress(done, total);
+            say(json!({
+                "stage": Stage::Untouched,
+                "text": format!("Downloading iOS {}, {:.1} of {:.1} GB", release.version, done as f64 / 1e9, total as f64 / 1e9),
+                "percent": done * 100 / total,
+                "can_stop": true,
+            }));
         }
     })
-    .map(|_| ())
-    .map_err(|e| e.to_string())
+    .map_err(|e| e.to_string())?;
+    if STOP_DOWNLOAD.load(Ordering::Relaxed) {
+        return Err(firmware::Fail::Cancelled.to_string());
+    }
+    Ok(())
 }
 
 // ---------------------------------------------------------------- starting the worker
@@ -339,19 +351,31 @@ impl Drop for Clear {
     }
 }
 
-/// Starts a restore after checking everything once more, and passes on what the
-/// worker reports. Returns when the worker has ended.
-pub fn start(shown_id: &str, choice: Choice, typed: &str, mut say: impl FnMut(Value)) -> Result<(), String> {
+/// The Start Flash button: gets the newest iOS, then restores. The phone and the
+/// choice are checked before the download and again after it.
+pub fn flash(shown_id: &str, choice: Choice, confirmed: bool, say: &mut dyn FnMut(Value)) -> Result<(), String> {
+    if running() {
+        return Err("A restore is already running.".into());
+    }
+    let phone = target()?;
+    allowed(&phone, shown_id, choice, confirmed)?;
+    download(&phone, say)?;
+    start(shown_id, choice, confirmed, say)
+}
+
+/// Starts the restore and passes on what the worker reports. Returns when the
+/// worker has ended.
+fn start(shown_id: &str, choice: Choice, confirmed: bool, say: &mut dyn FnMut(Value)) -> Result<(), String> {
     if running() || RUNNING.swap(true, Ordering::SeqCst) {
         return Err("A restore is already running.".into());
     }
     let _clear = Clear(&RUNNING);
     let target = target()?;
-    allowed(&target, shown_id, choice, typed)?;
+    allowed(&target, shown_id, choice, confirmed)?;
     let release = firmware::newest(&target.model).map_err(|e| e.to_string())?;
     let file = ios_folder()?.join(firmware::file_name(&release));
     if !file.is_file() {
-        return Err(format!("Download iOS {} first.", release.version));
+        return Err(format!("iOS {} has just come out. Press Start Flash again.", release.version));
     }
     let trust = match &target.udid {
         Some(udid) => Some(apple::trust_record(udid)?),
@@ -400,15 +424,15 @@ pub fn start(shown_id: &str, choice: Choice, typed: &str, mut say: impl FnMut(Va
     Ok(())
 }
 
-fn allowed(target: &Target, shown_id: &str, choice: Choice, typed: &str) -> Result<(), String> {
+fn allowed(target: &Target, shown_id: &str, choice: Choice, confirmed: bool) -> Result<(), String> {
     if format!("{:016X}", target.ecid) != shown_id {
-        return Err("A different iPhone is connected than the one shown. Check the phone again.".into());
+        return Err("A different iPhone is connected than the one shown. Look at the phone shown and press Start Flash again.".into());
     }
     if let Some(problem) = target.problem(choice) {
         return Err(problem);
     }
-    if choice == Choice::Erase && typed.trim().to_uppercase() != target.code() {
-        return Err("The code does not match, so nothing was erased.".into());
+    if choice == Choice::Erase && !confirmed {
+        return Err("The erase was not confirmed.".into());
     }
     Ok(())
 }
@@ -429,7 +453,7 @@ impl Stage {
         match self {
             Stage::Untouched => "Nothing on the iPhone was changed.",
             Stage::Recovery => "iOS was not touched yet. If the iPhone shows a cable and a computer, press Exit recovery to start it normally.",
-            Stage::Installing => "The iPhone needs another restore before it can be used. Leave it plugged in. If it shows a cable and a computer, check it again here and choose Erase and restore. If the screen stays black, use the DFU steps below.",
+            Stage::Installing => "The iPhone needs another restore before it can be used. Leave it plugged in. If it shows a cable and a computer, choose Erase everything and press Start Flash again. If the screen stays black, use the DFU steps below.",
         }
     }
 }
@@ -1024,14 +1048,26 @@ pub fn exit_recovery() -> Result<(), String> {
     }
 }
 
-/// "normal", "recovery", "dfu" or "none", for the DFU steps on screen.
-pub fn quick_mode() -> &'static str {
-    match recovery_usb::list().first() {
+/// What is plugged in, without talking to the phone. `key` changes whenever a
+/// phone comes, goes or becomes readable, so the page knows when to look again.
+pub fn plugged() -> Value {
+    use std::hash::{DefaultHasher, Hash, Hasher};
+    if running() {
+        return json!({ "mode": "busy", "key": "busy" });
+    }
+    let (waiting, normal) = (recovery_usb::list(), apple::connected());
+    let mode = match waiting.first() {
         Some(p) if p.dfu => "dfu",
         Some(_) => "recovery",
-        None if !apple::connected().is_empty() => "normal",
+        None if !normal.is_empty() => "normal",
         None => "none",
+    };
+    let mut hash = DefaultHasher::new();
+    normal.hash(&mut hash);
+    for p in &waiting {
+        (p.ecid, p.dfu).hash(&mut hash);
     }
+    json!({ "mode": mode, "key": format!("{:x}", hash.finish()) })
 }
 
 #[cfg(test)]

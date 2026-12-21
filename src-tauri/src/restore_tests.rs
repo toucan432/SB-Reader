@@ -26,20 +26,23 @@ fn phone() -> Target {
 const ID: &str = "001122334455AABB";
 
 #[test]
-fn an_erase_needs_the_right_phone_and_the_right_code() {
-    assert_eq!(phone().code(), "AL12");
-    assert!(allowed(&phone(), ID, Choice::Erase, " al12 ").is_ok());
-    assert!(allowed(&phone(), ID, Choice::Erase, "").is_err());
-    assert!(allowed(&phone(), ID, Choice::Erase, "ERASE").is_err());
-    assert!(allowed(&phone(), "001122334455AABC", Choice::Erase, "AL12").is_err());
-    // In DFU mode the serial number is not known
+fn an_erase_needs_the_phone_on_screen_and_a_yes() {
+    assert_eq!(phone().serial_end().as_deref(), Some("AL12"));
+    assert!(allowed(&phone(), ID, Choice::Erase, true).is_ok());
+    assert!(allowed(&phone(), ID, Choice::Erase, false).is_err());
+    assert!(allowed(&phone(), ID, Choice::Update, false).is_ok());
+    for choice in [Choice::Erase, Choice::Update] {
+        assert!(allowed(&phone(), "001122334455AABC", choice, true).is_err());
+    }
+    // In DFU mode only the chip number is known
     let dfu = Target { mode: Mode::Dfu, serial: None, find_my: None, battery: None, ..phone() };
-    assert!(allowed(&dfu, ID, Choice::Erase, "erase").is_ok());
+    assert_eq!(dfu.serial_end(), None);
+    assert!(allowed(&dfu, ID, Choice::Erase, true).is_ok());
 }
 
 #[test]
 fn unsafe_phones_are_refused() {
-    let no = |t: Target, c| allowed(&t, ID, c, &t.code()).is_err();
+    let no = |t: Target, c| allowed(&t, ID, c, true).is_err();
     assert!(no(Target { battery: Some(29), ..phone() }, Choice::Erase));
     assert!(no(Target { battery: None, ..phone() }, Choice::Update));
     assert!(no(Target { find_my: Some(true), ..phone() }, Choice::Erase));

@@ -592,6 +592,7 @@ fn matches(path: &Path, release: &Release, stop: &AtomicBool) -> Result<bool, Fa
 }
 
 /// A name of our own making: nothing from the web ends up in a path.
+/// Models that share a file, like both kinds of iPhone 8, share the name too.
 pub fn file_name(release: &Release) -> String {
     let clean = |s: &str| -> String {
         s.chars()
@@ -612,8 +613,7 @@ pub fn file_name(release: &Release) -> String {
         .map(|s| s.chars().take(8).collect())
         .unwrap_or_default();
     format!(
-        "{}_{}_{}_{}.ipsw",
-        clean(&release.model),
+        "iOS_{}_{}_{}.ipsw",
         clean(&release.version),
         clean(&release.build),
         clean(&mark)
