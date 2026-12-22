@@ -273,6 +273,7 @@ pub fn parse_fast_adb_dump(
     let mut raw_curr_is_ua = false;
     let mut sys_cap_full: Option<i64> = None;
     let mut sys_cap_des: Option<i64> = None;
+    let mut samsung_bsoh: Option<i64> = None;
 
     for raw_line in raw_out.lines() {
         let line = raw_line.trim();
@@ -395,6 +396,8 @@ pub fn parse_fast_adb_dump(
                     t.battery_asoc = Some(v);
                 }
             }
+        } else if low.contains("msavedbatterybsoh") {
+            samsung_bsoh = first_uint(line).filter(|v| (1..=100).contains(v)).or(samsung_bsoh);
         } else if low.contains("/fg_asoc:") {
             // Older Samsung phones; `dumpsys battery` wins where it has the value
             if t.battery_asoc.is_none() {
@@ -470,6 +473,9 @@ pub fn parse_fast_adb_dump(
 
     t.battery_capacity_mah = sys_cap_full;
     t.battery_design_mah = sys_cap_des;
+    // Newer Samsung phones report two health figures that can differ. Samsung
+    // does not say which is right, so the lower one counts.
+    t.battery_asoc = [t.battery_asoc, samsung_bsoh].into_iter().flatten().min();
     if t.battery_asoc.is_none() {
         if let (Some(full), Some(des)) = (t.battery_capacity_mah, t.battery_design_mah) {
             if des > 0 {
@@ -1371,6 +1377,23 @@ Filesystem               Size     Used     Free   Blksize
     }
 
     #[test]
+    fn lower_samsung_health_counts() {
+        let health = |dump: &str| parse_fast_adb_dump(dump, "", None).battery_asoc;
+        let both = |a: &str, b: &str| health(&format!("  mSavedBatteryAsoc: [{a}]\n  mSavedBatteryBsoh: {b}\n"));
+        assert_eq!(both("98", "94"), Some(94));
+        assert_eq!(both("83", "91"), Some(83));
+        assert_eq!(both("98", "94.7"), Some(94));
+        // -1 and 0 mean the phone has no value
+        assert_eq!(both("98", "-1"), Some(98));
+        assert_eq!(both("98", "0"), Some(98));
+        assert_eq!(both("-1", "94"), Some(94));
+        assert_eq!(both("-1", "-1"), None);
+        // The order of the lines makes no difference
+        assert_eq!(health("mSavedBatteryBsoh: 94\nmSavedBatteryAsoc: [98]\n"), Some(94));
+        assert_eq!(health("mSavedBatteryAsoc: [98]\n"), Some(98));
+    }
+
+    #[test]
     fn level_scale_and_dock_power() {
         let dump = "  Dock powered: true\n  level: 500\n  scale: 1000\n";
         let t = parse_fast_adb_dump(dump, "", None);
@@ -1399,6 +1422,7 @@ Current Battery Service state:
   temperature: 251
   battery FirstUseDate: [20250201]
   mSavedBatteryAsoc: [98]
+  mSavedBatteryBsoh: 94
 DUMP OF SERVICE other:
   temperature: 990
 ";
@@ -1406,7 +1430,7 @@ DUMP OF SERVICE other:
     fn check_report(path: &Path) {
         let t = parse_dumpstate_archive_or_file(path, None).unwrap();
         fs::remove_file(path).unwrap();
-        assert_eq!((t.battery_current_level, t.battery_asoc), (Some(84), Some(98)));
+        assert_eq!((t.battery_current_level, t.battery_asoc), (Some(84), Some(94)));
         assert_eq!(t.battery_status.as_deref(), Some("Discharging"));
         assert_eq!(t.battery_first_use.as_deref(), Some("2025-02-01"));
         assert_eq!(t.battery_temp_c, Some(25.1));

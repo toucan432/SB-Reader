@@ -172,7 +172,7 @@ Testing itself changed no app code. Bugs 1 to 6, 10, 11 and 14 were fixed afterw
 ## B. Suspicions, not proven
 **Fixed (after 5.8.0):** 16 GB storage, and the window on small screens (it now fits 460 units of height and opens maximized there; not seen on a real small screen).
 
-- The S25+ also reports a second health figure of 94 (`mSavedBatteryBsoh`); the app shows 98. Which is better for customers is unknown.
+- The S25+ also reports a second health figure of 94 (`mSavedBatteryBsoh`); the app showed 98. After 5.8.0 it uses the lower of the two, until tests show which one is right.
 - The app shows SM-S936U while the phone's own model property is SM-S936W (parser.rs:423).
 - Some non-Samsung currents may be off by 1000 times (parser.rs:123).
 - Health is hidden if capacity is over 105% of design, and 16 GB of storage shows as 32 GB.
