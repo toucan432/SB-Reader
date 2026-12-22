@@ -1,7 +1,7 @@
 use serde::Serialize;
 use serde_json::Value;
 use std::fs::{self, File};
-use std::io;
+use std::io::{self, Read, Write};
 use std::path::Path;
 use std::process::Command;
 use std::time::Duration;
@@ -14,6 +14,8 @@ pub struct UpdateInfo {
     pub release_url: String,
     pub download_url: String,
     pub asset_name: String,
+    /// SHA-256 that GitHub lists for the file, in hex; empty if it lists none
+    pub sha256: String,
     pub notes: String,
 }
 
@@ -69,8 +71,9 @@ pub fn is_newer_version(remote: &str, current: &str) -> bool {
     }
 }
 
-fn pick_best_asset(assets: &[Value]) -> (String, String) {
-    let mut candidates: Vec<(i32, String, String)> = Vec::new();
+/// Name, address and SHA-256 of the installer to use
+fn pick_best_asset(assets: &[Value]) -> (String, String, String) {
+    let mut candidates: Vec<(i32, String, String, String)> = Vec::new();
     for a in assets {
         let name = a.get("name").and_then(|v| v.as_str()).unwrap_or("");
         let url = a
@@ -101,15 +104,13 @@ fn pick_best_asset(assets: &[Value]) -> (String, String) {
             0
         };
         if score > 0 {
-            candidates.push((score, name.to_string(), url.to_string()));
+            let digest = a.get("digest").and_then(|v| v.as_str()).unwrap_or("");
+            let sha256 = digest.strip_prefix("sha256:").unwrap_or("").to_lowercase();
+            candidates.push((score, name.to_string(), url.to_string(), sha256));
         }
     }
     candidates.sort_by(|a, b| b.0.cmp(&a.0));
-    if let Some((_, name, url)) = candidates.into_iter().next() {
-        (name, url)
-    } else {
-        (String::new(), String::new())
-    }
+    candidates.into_iter().next().map(|(_, name, url, sha256)| (name, url, sha256)).unwrap_or_default()
 }
 
 pub fn check_github_release(repo_input: &str, current_version: &str) -> Result<UpdateInfo, String> {
@@ -149,7 +150,7 @@ pub fn check_github_release(repo_input: &str, current_version: &str) -> Result<U
         .trim();
     let notes: String = notes_raw.chars().take(280).collect();
 
-    let (asset_name, download_url) = body
+    let (asset_name, download_url, sha256) = body
         .get("assets")
         .and_then(|v| v.as_array())
         .map(|arr| pick_best_asset(arr))
@@ -163,6 +164,7 @@ pub fn check_github_release(repo_input: &str, current_version: &str) -> Result<U
         release_url,
         download_url,
         asset_name,
+        sha256,
         notes,
     })
 }
@@ -171,7 +173,29 @@ pub fn check_github_release(repo_input: &str, current_version: &str) -> Result<U
 /// install in place, reopen SB-Reader when done.
 const SETUP_UPDATE_ARGS: [&str; 3] = ["/P", "/UPDATE", "/R"];
 
-pub fn download_and_launch_installer(download_url: &str, asset_name: &str) -> Result<String, String> {
+/// Copies everything and returns its SHA-256 in hex
+fn copy_and_hash(from: &mut impl Read, to: &mut impl Write) -> io::Result<String> {
+    let mut hash = ring::digest::Context::new(&ring::digest::SHA256);
+    let mut buf = vec![0u8; 64 * 1024];
+    loop {
+        let n = match from.read(&mut buf) {
+            Ok(0) => break,
+            Ok(n) => n,
+            Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
+            Err(e) => return Err(e),
+        };
+        hash.update(&buf[..n]);
+        to.write_all(&buf[..n])?;
+    }
+    to.flush()?;
+    Ok(hash.finish().as_ref().iter().map(|b| format!("{b:02x}")).collect())
+}
+
+pub fn download_and_launch_installer(
+    download_url: &str,
+    asset_name: &str,
+    sha256: &str,
+) -> Result<String, String> {
     if !download_url.starts_with("https://") {
         return Err("Update URL must use HTTPS.".to_string());
     }
@@ -182,19 +206,35 @@ pub fn download_and_launch_installer(download_url: &str, asset_name: &str) -> Re
         .unwrap_or("SB-Reader-Update.exe");
 
     let dl_dir = std::env::temp_dir().join("SB-Reader-Updates");
+    let _ = fs::remove_dir_all(&dl_dir); // installers of earlier updates
     fs::create_dir_all(&dl_dir).map_err(|e| format!("Cannot create temp folder: {}", e))?;
     let dest = dl_dir.join(clean_name);
 
-    let resp = ureq::get(download_url)
+    // No limit on the total time: a slow line may take long, a dead one may not
+    let resp = ureq::AgentBuilder::new()
+        .timeout_connect(Duration::from_secs(15))
+        .timeout_read(Duration::from_secs(30))
+        .build()
+        .get(download_url)
         .set("User-Agent", "SB-Reader")
-        .timeout(Duration::from_secs(180))
         .call()
         .map_err(|e| format!("Download failed: {}", e))?;
 
     let mut out = File::create(&dest).map_err(|e| format!("Cannot write installer: {}", e))?;
     let mut reader = resp.into_reader();
-    io::copy(&mut reader, &mut out).map_err(|e| format!("Download interrupted: {}", e))?;
+    let got = copy_and_hash(&mut reader, &mut out);
     drop(out);
+    let problem = match got {
+        Err(e) => Some(format!("Download interrupted: {}", e)),
+        Ok(hash) if !sha256.is_empty() && hash != sha256 => Some(
+            "The downloaded update does not match the one on GitHub, so it was not installed. Try again.".to_string(),
+        ),
+        Ok(_) => None,
+    };
+    if let Some(msg) = problem {
+        let _ = fs::remove_file(&dest);
+        return Err(msg);
+    }
 
     let dest_str = dest.to_string_lossy().to_string();
     if cfg!(target_os = "windows") {
@@ -232,5 +272,23 @@ mod tests {
             asset("SB-Reader_9.0.0_x64-setup.exe"),
         ];
         assert_eq!(pick_best_asset(&assets).0, "SB-Reader_9.0.0_x64-setup.exe");
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn checksum_comes_with_the_installer() {
+        let mut a = json!({ "name": "a-setup.exe", "browser_download_url": "https://x/a", "digest": "sha256:AB12" });
+        assert_eq!(pick_best_asset(&[a.clone()]).2, "ab12");
+        a["digest"] = Value::Null;
+        assert_eq!(pick_best_asset(&[a]).2, "");
+        assert_eq!(pick_best_asset(&[]), Default::default());
+    }
+
+    #[test]
+    fn copies_and_hashes() {
+        let mut out = Vec::new();
+        let hash = copy_and_hash(&mut &b"abc"[..], &mut out).unwrap();
+        assert_eq!(out, b"abc");
+        assert_eq!(hash, "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
     }
 }

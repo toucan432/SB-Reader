@@ -8,9 +8,9 @@ mod settings;
 mod updater;
 
 use crate::adb::{
-    adb_list_mdns_services, adb_wireless_connect, adb_wireless_disconnect_all, adb_wireless_pair,
-    detect_adb_devices, ensure_adb_server, find_adb_executable, poll_live_telemetry, run_adb,
-    scan_device_fast_adb, AdbDevice, AdbSocketClient,
+    adb_list_mdns_services, adb_problem, adb_wireless_connect, adb_wireless_disconnect_all, adb_wireless_pair,
+    detect_adb_devices, ensure_adb_server, find_adb_executable, forget_absent_phones,
+    poll_live_telemetry, run_adb, scan_device_fast_adb, AdbDevice, AdbSocketClient,
 };
 use crate::models::{
     extract_owner_from_phone_name, format_row, grade_battery_health, infer_user_label,
@@ -18,11 +18,11 @@ use crate::models::{
 };
 use crate::parser::{
     append_csv_master_log, format_diagnostic_report, normalize_current_ma,
-    parse_dumpstate_archive_or_file, Telemetry,
+    parse_dumpstate_archive_or_file, CsvSaved, Telemetry, TRADE_IN_MODE,
 };
 use crate::report::{build_customer_report, clean_line, pdf_file_name, SavedScan};
 use crate::settings::{
-    get_default_scans_dir, load_settings, save_settings, Settings, APP_VERSION,
+    get_default_scans_dir, load_settings, save_settings, write_whole, Settings, APP_VERSION,
 };
 use chrono::Local;
 use qrcode::render::svg;
@@ -48,6 +48,8 @@ struct CachedScan {
 
 struct InnerState {
     settings: Settings,
+    /// Shown once at startup if the settings file was damaged
+    settings_notice: Option<String>,
     last_user_dir: Option<PathBuf>,
     last_report_text: String,
     last_parsed: Option<(String, Telemetry)>,
@@ -95,6 +97,7 @@ impl InnerState {
     fn new(settings: Settings) -> Self {
         Self {
             settings,
+            settings_notice: None,
             last_user_dir: None,
             last_report_text: String::new(),
             last_parsed: None,
@@ -188,8 +191,11 @@ pub struct AppState {
 
 impl AppState {
     pub fn new() -> Self {
+        let (settings, notice) = load_settings();
+        let mut inner = InnerState::new(settings);
+        inner.settings_notice = notice;
         Self {
-            inner: Arc::new(Mutex::new(InnerState::new(load_settings()))),
+            inner: Arc::new(Mutex::new(inner)),
             adb_stop: Arc::new(AtomicBool::new(false)),
             qr_stop: Arc::new(Mutex::new(Arc::new(AtomicBool::new(false)))),
             qr_seq: AtomicU64::new(1),
@@ -212,6 +218,17 @@ impl AppState {
 
 fn emit_ui(app: &AppHandle, fn_name: &str, args: Vec<Value>) {
     let _ = app.emit("sb-event", json!([fn_name, args]));
+}
+
+/// Saves the settings, and says so if that did not work
+fn store_settings(app: &AppHandle, s: &Settings) {
+    if let Err(e) = save_settings(s) {
+        emit_ui(
+            app,
+            "setStatus",
+            vec![json!(format!("Error: this setting works now but could not be saved for next time ({}).", e))],
+        );
+    }
 }
 
 /// Message above the Overview results. `stale` = the phone they came from is
@@ -322,6 +339,55 @@ fn find_sop_pdf(app: &AppHandle, projects_dir: &str) -> Option<PathBuf> {
     cands.into_iter().find(|p| p.is_file())
 }
 
+/// One text file with every saved report. Reports are read again only when
+/// they changed, so a scan stays quick after years of use.
+fn write_master_txt(projects_dir: &Path) -> std::io::Result<()> {
+    type Known = HashMap<PathBuf, (SystemTime, u64, String)>;
+    static KNOWN: Mutex<Option<Known>> = Mutex::new(None);
+    let mut guard = KNOWN.lock().unwrap_or_else(|e| e.into_inner());
+    let known = guard.take().unwrap_or_default();
+
+    let named = |dir: &Path, fits: fn(&str) -> bool| -> std::io::Result<Vec<fs::DirEntry>> {
+        let mut list: Vec<_> = fs::read_dir(dir)?
+            .flatten()
+            .filter(|e| e.file_name().to_str().is_some_and(fits))
+            .collect();
+        list.sort_by_key(|e| e.file_name());
+        Ok(list)
+    };
+    let mut now = Known::new();
+    let mut all = String::new();
+    for dir in named(projects_dir, |n| n.starts_with("User_"))? {
+        let files = named(&dir.path(), |n| n.starts_with("SB_Reader_") && n.ends_with(".txt"));
+        for file in files.unwrap_or_default() {
+            let path = file.path();
+            // Not from the folder listing: that can lag behind a file just written
+            let Ok(meta) = fs::metadata(&path) else { continue };
+            let stamp = (meta.modified().unwrap_or(UNIX_EPOCH), meta.len());
+            let text = match known.get(&path) {
+                Some((time, len, text)) if (*time, *len) == stamp => text.clone(),
+                _ => match fs::read_to_string(&path) {
+                    Ok(t) => t.trim().to_string(),
+                    Err(_) => continue,
+                },
+            };
+            if !text.is_empty() {
+                if !all.is_empty() {
+                    all.push_str("\n\n");
+                }
+                all.push_str(&text);
+            }
+            now.insert(path, (stamp.0, stamp.1, text));
+        }
+    }
+    *guard = Some(now);
+    if all.is_empty() {
+        return Ok(());
+    }
+    all.push('\n');
+    write_whole(&projects_dir.join("SB_Reader_Master_Log.txt"), &all)
+}
+
 fn settings_payload(s: &Settings, fast: bool) -> Value {
     let adb_path = if fast {
         "Checking...".to_string()
@@ -372,7 +438,7 @@ fn build_overview_payload(phone_name: &str, t: &Telemetry, temp_unit: &str) -> V
     let (grade, _) = grade_battery_health(t.battery_asoc);
     let (h_col, g_cls, r_txt, r_cls, h_big, soh_txt, chip_soh) = match t.battery_asoc {
         Some(v) if v >= 85 => (
-            "var(--accent-bat)",
+            "var(--green)",
             "ok",
             "Passed",
             "ok",
@@ -381,7 +447,7 @@ fn build_overview_payload(phone_name: &str, t: &Telemetry, temp_unit: &str) -> V
             format!("{}%", v),
         ),
         Some(v) if v >= 80 => (
-            "#eab308",
+            "var(--amber)",
             "warn",
             "Fair",
             "warn",
@@ -390,7 +456,7 @@ fn build_overview_payload(phone_name: &str, t: &Telemetry, temp_unit: &str) -> V
             format!("{}%", v),
         ),
         Some(v) => (
-            "#ef4444",
+            "var(--red)",
             "bad",
             "Replace",
             "bad",
@@ -460,7 +526,7 @@ fn build_overview_payload(phone_name: &str, t: &Telemetry, temp_unit: &str) -> V
         (lvl.clamp(0, 100), cls, title)
     } else {
         (
-            t.battery_asoc.unwrap_or(0).clamp(0, 100),
+            0, // unknown: an empty bar, not the health figure
             "bat-ok",
             "Battery Level: N/A".to_string(),
         )
@@ -516,6 +582,8 @@ fn build_overview_payload(phone_name: &str, t: &Telemetry, temp_unit: &str) -> V
     json!({
         // A bug report file must not be mixed with the connected phone's live readings
         "from_file": t.scan_mode == "Local Archive",
+        // At its setup screens a phone gives health and cycles, nothing live
+        "no_live": t.scan_mode == TRADE_IN_MODE,
         "health_big": h_big,
         "health_color": h_col,
         "grade_text": "Battery Health",
@@ -523,6 +591,7 @@ fn build_overview_payload(phone_name: &str, t: &Telemetry, temp_unit: &str) -> V
         "device_title": device_title,
         "chip_soh": chip_soh,
         "chip_temp": t_str,
+        "tech": t.battery_tech.as_deref().unwrap_or(""),
         "chip_volt": t.battery_voltage_v.map(|v| format!("{:.3} V", v)).unwrap_or_else(|| "-".to_string()),
         "chip_status": b_stat,
         "bat_bar_title": bat_title,
@@ -634,6 +703,7 @@ fn save_and_push_scan(
         "key": dev_key,
         "model": disp_name,
         "health": parsed.battery_asoc.map(|v| format!("{}%", v)).unwrap_or_else(|| "N/A".to_string()),
+        "health_cls": grade_battery_health(parsed.battery_asoc).1,
         "time": Local::now().format("%H:%M:%S").to_string(),
         "text": full_log,
         "plain": report,
@@ -700,67 +770,25 @@ fn save_and_push_scan(
     emit_ui(app, "setLog", vec![json!(full_log), hist_entry]);
     emit_ui(app, "setStatus", vec![json!(status)]);
 
-    // Background Master TXT + CSV update
+    // Background Master TXT + CSV update, one scan at a time
     let label_owned = user_label.to_string();
     let app_bg = app.clone();
     std::thread::spawn(move || {
-        let _ = fs::create_dir_all(&projects_dir);
-        let mut all_reports = Vec::new();
-        if let Ok(entries) = fs::read_dir(&projects_dir) {
-            let mut dirs_sorted: Vec<PathBuf> = entries
-                .flatten()
-                .map(|e| e.path())
-                .filter(|p| {
-                    p.is_dir()
-                        && p.file_name()
-                            .and_then(|n| n.to_str())
-                            .map(|s| s.starts_with("User_"))
-                            .unwrap_or(false)
-                })
-                .collect();
-            dirs_sorted.sort();
-            for d in dirs_sorted {
-                if let Ok(files) = fs::read_dir(d) {
-                    let mut txts: Vec<PathBuf> = files
-                        .flatten()
-                        .map(|e| e.path())
-                        .filter(|p| {
-                            p.file_name()
-                                .and_then(|n| n.to_str())
-                                .map(|s| s.starts_with("SB_Reader_") && s.ends_with(".txt"))
-                                .unwrap_or(false)
-                        })
-                        .collect();
-                    txts.sort();
-                    for tf in txts {
-                        if let Ok(txt) = fs::read_to_string(tf) {
-                            let tr = txt.trim();
-                            if !tr.is_empty() {
-                                all_reports.push(tr.to_string());
-                            }
-                        }
-                    }
-                }
-            }
-        }
-        if !all_reports.is_empty() {
-            let _ = fs::write(
-                projects_dir.join("SB_Reader_Master_Log.txt"),
-                format!("{}\n", all_reports.join("\n\n")),
-            );
-        }
+        static ONE_AT_A_TIME: Mutex<()> = Mutex::new(());
+        let _turn = ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
+        let _ = write_master_txt(&projects_dir);
         let added = append_csv_master_log(
             &projects_dir.join("SB_Reader_Master_Log.csv"),
             &label_owned,
             &parsed,
         );
-        if added.is_err() && saved.is_ok() {
-            emit_ui(
-                &app_bg,
-                "setStatus",
-                vec![json!("Error: this scan is not in the Master Log CSV. Close the CSV if it is open in Excel, then scan again.")],
-            );
-        }
+        let msg = match added {
+            Ok(CsvSaved::Added) => return,
+            Ok(CsvSaved::Waiting) => "Scan saved. The Master Log CSV is open in another program, so this row goes in with the next scan after you close it.",
+            Err(_) if saved.is_err() => return, // already told
+            Err(_) => "Error: this scan is not in the Master Log CSV. Check the output folder in Settings.",
+        };
+        emit_ui(&app_bg, "setStatus", vec![json!(msg)]);
     });
 }
 
@@ -837,6 +865,8 @@ fn spawn_scan(app: AppHandle, inner_arc: Arc<Mutex<InnerState>>, phone_choice: S
                         "Tip",
                         if iphone.is_some() {
                             "Unlock the iPhone and tap Trust if it asks"
+                        } else if adb_problem(&sock).is_some() {
+                            "This is about the PC, not the phone"
                         } else {
                             "Unlock phone and allow USB / Wireless Debugging"
                         }
@@ -872,6 +902,9 @@ fn do_refresh_devices(
 
     std::thread::spawn(move || {
         let sock = AdbSocketClient::new();
+        if let Some(raw) = raw_override.as_deref() {
+            forget_absent_phones(raw);
+        }
         let mut devs = detect_adb_devices(&sock, raw_override.as_deref());
         let (apple_version, iphones) = apple::devices();
         devs.extend(iphones);
@@ -1048,11 +1081,11 @@ fn do_refresh_devices(
                 vec![json!(Vec::<String>::new()), json!(""), json!("No phone"), json!("")],
             );
             if !silent {
-                emit_ui(
-                    &app,
-                    "setStatus",
-                    vec![json!(format!("No phone detected | SB-Reader {}", APP_VERSION))],
-                );
+                let msg = match adb_problem(&sock) {
+                    Some(why) => format!("Error: {}", why),
+                    None => format!("No phone detected | SB-Reader {}", APP_VERSION),
+                };
+                emit_ui(&app, "setStatus", vec![json!(msg)]);
             }
         }
     });
@@ -1060,7 +1093,8 @@ fn do_refresh_devices(
 
 #[tauri::command]
 fn on_ready(app: AppHandle, state: State<'_, AppState>) -> Value {
-    let st = state.inner.lock().unwrap();
+    let mut st = state.inner.lock().unwrap();
+    let notice = st.settings_notice.take();
     let welcome = format!(
         "SB-READER {} READY\n{}\n{}\n{}",
         APP_VERSION,
@@ -1069,6 +1103,10 @@ fn on_ready(app: AppHandle, state: State<'_, AppState>) -> Value {
         format_row("Wireless ADB", "Open Wireless ADB tab -> scan QR code")
     );
     let has_pdf = find_sop_pdf(&app, &st.settings.projects_dir).is_some();
+    if let Some(msg) = notice {
+        // Not in the status line: the first automatic scan would replace it
+        app.dialog().message(msg).title("SB-Reader").kind(MessageDialogKind::Warning).show(|_| {});
+    }
     json!({
         "welcome": welcome,
         "status": format!("Ready | SB-Reader {}", APP_VERSION),
@@ -1331,10 +1369,8 @@ fn set_label(state: State<'_, AppState>, label: String) {
 fn start_scan(
     app: AppHandle,
     state: State<'_, AppState>,
-    strategy: Option<String>,
     phone_choice: Option<String>,
 ) {
-    let _ = strategy;
     spawn_scan(app, Arc::clone(&state.inner), phone_choice.unwrap_or_default());
 }
 
@@ -1540,7 +1576,7 @@ fn update_setting(app: AppHandle, state: State<'_, AppState>, key: String, value
             }
             _ => return,
         }
-        let _ = save_settings(&st.settings);
+        store_settings(&app, &st.settings);
         let ov = if key == "temp_unit" {
             st.last_parsed.as_ref().map(|(pn, p)| {
                 build_overview_payload(pn, p, &st.settings.temp_unit)
@@ -1573,7 +1609,7 @@ fn pick_projects_dir(app: AppHandle, state: State<'_, AppState>) {
                 let s_copy = {
                     let mut st = inner_arc.lock().unwrap();
                     st.settings.projects_dir = path.to_string_lossy().to_string();
-                    let _ = save_settings(&st.settings);
+                    store_settings(&app_cb, &st.settings);
                     st.settings.clone()
                 };
                 emit_ui(&app_cb, "applySettings", vec![settings_payload(&s_copy, false)]);
@@ -1587,7 +1623,7 @@ fn reset_projects_dir(app: AppHandle, state: State<'_, AppState>) {
     let s_copy = {
         let mut st = state.inner.lock().unwrap();
         st.settings.projects_dir = get_default_scans_dir().to_string_lossy().to_string();
-        let _ = save_settings(&st.settings);
+        store_settings(&app, &st.settings);
         st.settings.clone()
     };
     emit_ui(&app, "applySettings", vec![settings_payload(&s_copy, false)]);
@@ -1601,11 +1637,11 @@ fn restart_adb_server(app: AppHandle, state: State<'_, AppState>) {
         let _ = run_adb(&["kill-server"], "");
         std::thread::sleep(Duration::from_millis(300));
         let _ = run_adb(&["start-server"], "");
-        emit_ui(
-            &app,
-            "setStatus",
-            vec![json!(format!("ADB server restarted | SB-Reader {}", APP_VERSION))],
-        );
+        let msg = match adb_problem(&AdbSocketClient::new()) {
+            Some(why) => format!("Error: {}", why),
+            None => format!("ADB server restarted | SB-Reader {}", APP_VERSION),
+        };
+        emit_ui(&app, "setStatus", vec![json!(msg)]);
         do_refresh_devices(app, inner_arc, false, None);
     });
 }
@@ -1983,7 +2019,7 @@ fn check_for_updates(app: AppHandle, state: State<'_, AppState>, repo_override: 
             let trimmed = r.trim().to_string();
             if trimmed != st.settings.update_repo {
                 st.settings.update_repo = trimmed;
-                let _ = save_settings(&st.settings);
+                store_settings(&app, &st.settings);
             }
         }
         st.settings.update_repo.clone()
@@ -2023,7 +2059,7 @@ fn install_update(app: AppHandle, state: State<'_, AppState>) {
     let adb_stop = Arc::clone(&state.adb_stop);
     let qr_stop = Arc::clone(&state.qr_stop);
     std::thread::spawn(move || {
-        match updater::download_and_launch_installer(&info.download_url, &info.asset_name) {
+        match updater::download_and_launch_installer(&info.download_url, &info.asset_name, &info.sha256) {
             Ok(_) => {
                 emit_ui(&app, "onUpdateInstall", vec![json!({ "ok": true, "launching": true })]);
                 std::thread::sleep(Duration::from_millis(600));
@@ -2080,6 +2116,12 @@ pub fn run() {
             apply_ui_scale(app.handle(), initial_scale);
             if let Some(win) = app.get_webview_window("main") {
                 let _ = win.set_title(&format!("SB-Reader {}", APP_VERSION));
+                // Small laptop screen at 150%: the window would reach below the taskbar
+                if let Ok(Some(m)) = win.current_monitor() {
+                    if m.size().to_logical::<f64>(m.scale_factor()).height < 700.0 {
+                        let _ = win.maximize();
+                    }
+                }
             }
             Ok(())
         })
@@ -2200,6 +2242,27 @@ mod overview_tests {
         assert!(old.exists() && !new.exists());
         adopt("R5CX12111111");
         assert!(!old_dir.exists() && new.exists());
+        fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
+    fn master_log_follows_every_report() {
+        let root = std::env::temp_dir().join(format!("sbr_master_{}", std::process::id()));
+        let (a, b) = (root.join("User_A_X"), root.join("User_B_Y"));
+        fs::create_dir_all(&a).unwrap();
+        fs::create_dir_all(&b).unwrap();
+        let master = || {
+            write_master_txt(&root).unwrap();
+            fs::read_to_string(root.join("SB_Reader_Master_Log.txt")).unwrap()
+        };
+        fs::write(b.join("SB_Reader_2.txt"), "two\n").unwrap();
+        fs::write(a.join("SB_Reader_1.txt"), "one\n").unwrap();
+        fs::write(a.join("notes.txt"), "mine").unwrap();
+        assert_eq!(master(), "one\n\ntwo\n");
+        fs::write(a.join("SB_Reader_1.txt"), "changed").unwrap();
+        assert_eq!(master(), "changed\n\ntwo\n");
+        fs::remove_file(b.join("SB_Reader_2.txt")).unwrap();
+        assert_eq!(master(), "changed\n");
         fs::remove_dir_all(&root).unwrap();
     }
 

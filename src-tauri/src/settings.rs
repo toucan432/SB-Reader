@@ -1,6 +1,7 @@
 use serde::{Deserialize, Serialize};
+use serde_json::{Map, Value};
 use std::fs;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 /// Shown in the UI and window title; follows the version in Cargo.toml.
 pub const APP_VERSION: &str = concat!("v", env!("CARGO_PKG_VERSION"));
@@ -114,20 +115,39 @@ pub fn get_default_scans_dir() -> PathBuf {
     base.join("SB-Reader").join("Scans")
 }
 
-/// Parses settings.json; anything unreadable falls back to defaults.
-fn parse_settings(raw: &str) -> Settings {
+/// Reads settings.json one value at a time, so a single bad one costs only
+/// itself. The flag says whether anything had to be left out.
+fn parse_settings(raw: &str) -> (Settings, bool) {
     // Editors and PowerShell may save with a UTF-8 BOM, which serde rejects
-    serde_json::from_str::<Settings>(raw.trim_start_matches('\u{feff}')).unwrap_or_default()
+    let raw = raw.trim_start_matches('\u{feff}');
+    if let Ok(s) = serde_json::from_str::<Settings>(raw) {
+        return (s, false);
+    }
+    let Ok(Value::Object(stored)) = serde_json::from_str::<Value>(raw) else {
+        return (Settings::default(), true);
+    };
+    let mut good = Map::new();
+    for (key, value) in stored {
+        good.insert(key.clone(), value);
+        if serde_json::from_value::<Settings>(Value::Object(good.clone())).is_err() {
+            good.remove(&key);
+        }
+    }
+    (serde_json::from_value(Value::Object(good)).unwrap_or_default(), true)
 }
 
-pub fn load_settings() -> Settings {
+/// Settings, and a message for the user if the file was damaged.
+pub fn load_settings() -> (Settings, Option<String>) {
     let path = get_settings_path();
-    let mut s = if let Ok(raw) = fs::read_to_string(&path) {
-        parse_settings(&raw)
-
-    } else {
-        Settings::default()
+    let (mut s, damaged) = match fs::read(&path) {
+        Ok(raw) => parse_settings(&String::from_utf8_lossy(&raw)),
+        Err(_) => (Settings::default(), false),
     };
+    let notice = damaged.then(|| {
+        // The next change overwrites the file, so keep what was in it
+        let _ = fs::copy(&path, path.with_extension("json.bak"));
+        "The settings file was damaged, so some settings are back to their defaults. Check the shop name and output folder in Settings.".to_string()
+    });
 
     if s.projects_dir.trim().is_empty() {
         s.projects_dir = default_projects_dir_string();
@@ -165,7 +185,7 @@ pub fn load_settings() -> Settings {
         s.accent_theme = "emerald".to_string();
     }
 
-    s
+    (s, notice)
 }
 
 pub fn save_settings(s: &Settings) -> Result<(), String> {
@@ -174,7 +194,16 @@ pub fn save_settings(s: &Settings) -> Result<(), String> {
         fs::create_dir_all(parent).map_err(|e| e.to_string())?;
     }
     let data = serde_json::to_string_pretty(s).map_err(|e| e.to_string())?;
-    fs::write(&path, data).map_err(|e| e.to_string())
+    write_whole(&path, &data).map_err(|e| e.to_string())
+}
+
+/// Replaces a file in one step: a power cut leaves the old one, never half of it.
+pub fn write_whole(path: &Path, data: &str) -> std::io::Result<()> {
+    let tmp = path.with_extension("tmp");
+    fs::write(&tmp, data)?;
+    fs::rename(&tmp, path).inspect_err(|_| {
+        let _ = fs::remove_file(&tmp);
+    })
 }
 
 #[cfg(test)]
@@ -204,22 +233,47 @@ mod tests {
     #[test]
     fn shop_name_round_trip() {
         let s = Settings { shop_name: "R\u{e9}par & \"Fix\"".into(), ..Default::default() };
-        let back = parse_settings(&serde_json::to_string(&s).unwrap());
+        let (back, damaged) = parse_settings(&serde_json::to_string(&s).unwrap());
+        assert!(!damaged);
         assert_eq!(back.shop_name, s.shop_name);
     }
 
     #[test]
     fn corrupted_config_falls_back_to_defaults() {
-        let s = parse_settings("{not json");
+        let (s, damaged) = parse_settings("{not json");
+        assert!(damaged);
         assert_eq!(s.font_scale, 100);
         assert_eq!(s.color_mode, "dark");
-        let s = parse_settings("");
+        let (s, _) = parse_settings("");
         assert_eq!(s.font_family, "segoe");
     }
 
     #[test]
+    fn one_bad_value_costs_only_itself() {
+        let (s, damaged) = parse_settings(
+            r#"{"shop_name":"Anna's","font_scale":"120","projects_dir":"D:\\Reports","auto_scan":3,"temp_unit":"F"}"#,
+        );
+        assert!(damaged);
+        assert_eq!((s.shop_name.as_str(), s.projects_dir.as_str()), ("Anna's", "D:\\Reports"));
+        assert_eq!((s.temp_unit.as_str(), s.font_scale, s.auto_scan), ("F", 100, true));
+    }
+
+    #[test]
+    fn whole_file_writes_replace_and_report() {
+        let dir = std::env::temp_dir().join(format!("sbr_write_{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("settings.json");
+        write_whole(&file, "one").unwrap();
+        write_whole(&file, "two").unwrap();
+        assert_eq!(fs::read_to_string(&file).unwrap(), "two");
+        assert!(write_whole(&dir.join("missing").join("x.json"), "x").is_err());
+        assert_eq!(fs::read_dir(&dir).unwrap().count(), 1); // no leftovers
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
     fn config_with_bom_still_loads() {
-        let s = parse_settings("\u{feff}{\"temp_unit\": \"F\", \"font_scale\": 120}");
+        let (s, _) = parse_settings("\u{feff}{\"temp_unit\": \"F\", \"font_scale\": 120}");
         assert_eq!(s.temp_unit, "F");
         assert_eq!(s.font_scale, 120);
     }

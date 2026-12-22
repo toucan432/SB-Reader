@@ -1,5 +1,7 @@
 use crate::models::{lookup_pixel_codename, resolve_marketing_name};
-use crate::parser::{parse_fast_adb_dump, parse_live_telemetry_dump, LiveSample, Telemetry};
+use crate::parser::{
+    parse_fast_adb_dump, parse_live_telemetry_dump, parse_trade_in_status, LiveSample, Telemetry,
+};
 use regex::Regex;
 use serde::Serialize;
 use std::collections::{HashMap, HashSet};
@@ -180,6 +182,29 @@ fn prop_cache() -> &'static Mutex<HashMap<String, (String, String, String)>> {
     PROP_CACHE.get_or_init(|| Mutex::new(HashMap::new()))
 }
 
+const ADB_MISSING: &str = "Part of SB-Reader (adb.exe) is missing. Antivirus software may have removed it. Restore it there, or install SB-Reader again.";
+const ADB_BROKEN: &str = "Part of SB-Reader (adb.exe) does not start. Check that antivirus software does not block it, or install SB-Reader again.";
+
+/// Why no Android phone can be found at all, if the cause is on this PC
+pub fn adb_problem(sock: &AdbSocketClient) -> Option<&'static str> {
+    if sock.is_running() {
+        None
+    } else if find_adb_executable().is_none() {
+        Some(ADB_MISSING)
+    } else {
+        Some(ADB_BROKEN)
+    }
+}
+
+/// Drops what is remembered about phones that are gone. Wi-Fi addresses pass
+/// from one phone to the next, and the old phone's name must not go with them.
+pub fn forget_absent_phones(raw_devices: &str) {
+    let here: HashSet<&str> = raw_devices.lines().filter_map(|l| l.split_whitespace().next()).collect();
+    if let Ok(mut map) = prop_cache().lock() {
+        map.retain(|k, _| here.contains(k.as_str()));
+    }
+}
+
 pub fn find_adb_executable() -> Option<PathBuf> {
     let lock = ADB_EXE_CACHE.get_or_init(|| Mutex::new(None));
     if let Ok(guard) = lock.lock() {
@@ -256,7 +281,7 @@ pub fn find_adb_executable() -> Option<PathBuf> {
 
 pub fn run_adb(args: &[&str], serial: &str) -> (bool, String) {
     let Some(adb) = find_adb_executable() else {
-        return (false, "ADB not found. Install Android Platform-Tools (adb).".to_string());
+        return (false, ADB_MISSING.to_string());
     };
     let mut cmd = Command::new(adb);
     if !serial.is_empty() {
@@ -525,8 +550,8 @@ pub fn scan_device_fast_adb(
     serial: &str,
     target_device: Option<&AdbDevice>,
 ) -> Result<(String, String, Telemetry), String> {
-    if find_adb_executable().is_none() && !sock.is_running() {
-        return Err("ADB not found. Install Android Platform-Tools (adb).".to_string());
+    if let Some(why) = adb_problem(sock).filter(|_| !ensure_adb_server(sock)) {
+        return Err(why.to_string());
     }
 
     let owned_target;
@@ -559,27 +584,37 @@ pub fn scan_device_fast_adb(
         "dumpsys batteryproperties 2>/dev/null; ",
         "dumpsys android.hardware.health.IHealth/default 2>/dev/null; ",
         "cat /sys/class/power_supply/battery/uevent /sys/class/power_supply/bms/uevent 2>/dev/null; ",
-        "for d in /sys/class/power_supply/battery /sys/class/power_supply/bms; do ",
-        "for f in charge_full charge_full_design cycle_count first_usage_date manufacturing_date health_index current_now batt_full_capacity fg_fullcapnom; do ",
+        // bms: Qualcomm, maxfg: Pixel. fg_asoc and battery_cycle: Samsung phones
+        // from before `dumpsys battery` had these values
+        "for d in /sys/class/power_supply/battery /sys/class/power_supply/bms /sys/class/power_supply/maxfg; do ",
+        "for f in charge_full charge_full_design cycle_count first_usage_date manufacturing_date health_index current_now batt_full_capacity fg_fullcapnom fg_asoc battery_cycle; do ",
         "[ -r $d/$f ] && { v=; read -r v < $d/$f; ",
         "[ -n \"$v\" ] && echo \"/sys/class/power_supply/battery/$f: $v\"; } 2>/dev/null; done; done; ",
-        "stat -f -c 'STAT_STORAGE %b %a %S' /data 2>/dev/null || stat -f -c 'STAT_STORAGE %b %a %S' /storage/emulated/0 2>/dev/null; ",
+        "stat -f -c 'STAT_STORAGE %b %a %S' /data 2>/dev/null || stat -f -c 'STAT_STORAGE %b %a %S' /storage/emulated/0 2>/dev/null || df /data 2>/dev/null; ", // Android 5 has no stat
         "echo __SBR_SCAN_END__"
     );
 
-    let raw_out = sock
+    let read = sock
         .shell(&target.serial, shell_cmd, 12_000)
         .or_else(|_| {
             let (ok, out) = run_adb(&["shell", shell_cmd], &target.serial);
             if ok || !out.is_empty() {
                 Ok(out)
             } else {
-                Err("Fast ADB query failed.".to_string())
+                Err("The phone did not answer. Check the cable and scan again.".to_string())
             }
-        })?;
-    check_complete(&raw_out)?;
+        })
+        .and_then(|raw| check_complete(&raw).map(|_| raw));
 
-    let mut parsed = parse_fast_adb_dump(&raw_out, &target.serial, Some(&target.name));
+    let mut parsed = match read {
+        Ok(raw) => parse_fast_adb_dump(&raw, &target.serial, Some(&target.name)),
+        // A freshly reset phone at its setup screens refuses every command but this
+        Err(why) => sock
+            .shell(&target.serial, "tradeinmode getstatus", 3000)
+            .ok()
+            .and_then(|raw| parse_trade_in_status(&raw, &target.name))
+            .ok_or(why)?,
+    };
     if target.brand == "pixel" {
         parsed.device_brand = "pixel".to_string();
     }
@@ -611,7 +646,7 @@ pub fn poll_live_telemetry(
         // Shell builtin read instead of $(cat ...): no fork per file. On phones that
         // deny these files the old form cost 1.5-3 s per poll; this costs ~10 ms.
         "[ -r $d/$f ] && { v=; read -r v < $d/$f; [ -n \"$v\" ] && echo \"SYS_$f:$v\"; } 2>/dev/null; done; done; ",
-        "head -n 1 /proc/stat 2>/dev/null; ",
+        "{ read -r v < /proc/stat && echo \"$v\"; } 2>/dev/null; ", // Android 5 has no head
         "grep -E '^(MemTotal|MemAvailable):' /proc/meminfo 2>/dev/null"
     );
 

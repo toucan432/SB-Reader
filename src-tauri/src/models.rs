@@ -157,11 +157,9 @@ pub fn resolve_marketing_name(
     if let Some(mc) = model_code {
         let norm = mc.trim().to_uppercase().replace(' ', "-");
         let stripped = norm.strip_prefix("SM-").unwrap_or(&norm);
-        if stripped.len() >= 4 {
-            let base4 = &stripped[..4];
-            if let Some(found) = lookup_offline_samsung(base4) {
-                return Some(found.to_string());
-            }
+        // get(), not [..4]: a model name in another script would stop the app
+        if let Some(found) = stripped.get(..4).and_then(lookup_offline_samsung) {
+            return Some(found.to_string());
         }
     }
 
@@ -253,7 +251,7 @@ pub fn infer_user_label(phone_name: &str, explicit_input: &str) -> String {
 }
 
 pub fn format_storage_tier(total_gb: f64) -> String {
-    let tiers = [32.0, 64.0, 128.0, 256.0, 512.0, 1024.0, 2048.0];
+    let tiers = [16.0, 32.0, 64.0, 128.0, 256.0, 512.0, 1024.0, 2048.0];
     for t in tiers {
         if total_gb <= t * 1.05 {
             if t >= 1024.0 {
@@ -263,6 +261,15 @@ pub fn format_storage_tier(total_gb: f64) -> String {
         }
     }
     format!("{} GB", total_gb.round() as i64)
+}
+
+/// Memory size as sold. Phones report less than that, because part of it is
+/// set aside at startup: a 12 GB phone says 10.8.
+pub fn format_ram(kb: i64) -> String {
+    let gb = kb as f64 / (1024.0 * 1024.0);
+    let sold = [1, 2, 3, 4, 6, 8, 10, 12, 16, 18, 24, 32];
+    let size = sold.into_iter().find(|s| gb <= *s as f64).unwrap_or(gb.ceil() as i64);
+    format!("{} GB", size)
 }
 
 pub fn grade_battery_health(asoc: Option<i64>) -> (&'static str, &'static str) {
@@ -282,6 +289,23 @@ pub fn format_row(label: &str, value: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn memory_and_storage_are_shown_as_sold() {
+        for (kb, want) in [(11_330_000, "12 GB"), (15_600_000, "16 GB"), (7_834_280, "8 GB"), (3_700_000, "4 GB")] {
+            assert_eq!(format_ram(kb), want);
+        }
+        assert_eq!(format_storage_tier(16.0), "16 GB"); // iPhone 6
+        assert_eq!(format_storage_tier(24.5), "32 GB");
+        assert_eq!(format_storage_tier(110.0), "128 GB");
+    }
+
+    #[test]
+    fn model_names_in_any_script_are_safe() {
+        assert_eq!(resolve_marketing_name(Some("\u{5c0f}\u{7c73}14"), None, None), None);
+        assert_eq!(resolve_marketing_name(Some("SM-\u{d55c}\u{ae00}"), None, None), None);
+        assert_eq!(resolve_marketing_name(Some("SM-S936U"), None, None).as_deref(), Some("Galaxy S25+"));
+    }
 
     #[test]
     fn filenames_are_safe_and_short() {

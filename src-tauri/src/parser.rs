@@ -1,14 +1,14 @@
 use crate::models::{
-    extract_screen_model, format_row, format_storage_tier, grade_battery_health,
+    extract_screen_model, format_ram, format_row, format_storage_tier, grade_battery_health,
     resolve_marketing_name,
 };
 use crate::settings::APP_VERSION;
-use chrono::{DateTime, Local};
+use chrono::{DateTime, Local, NaiveDate};
 use regex::Regex;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::fs::{self, File, OpenOptions};
-use std::io::{BufRead, BufReader, Write};
+use std::io::{BufRead, BufReader, Read, Write};
 use std::path::Path;
 use std::sync::OnceLock;
 
@@ -142,8 +142,13 @@ fn format_epoch_or_date(raw: &str) -> Option<String> {
     if s.is_empty() || s == "0" || s == "19700101" {
         return None;
     }
+    if !s.is_ascii() {
+        return None; // the slices below need one byte per character
+    }
+    // Real dates only: some phones fill the field with 99999999
+    let real = |d: &str| NaiveDate::parse_from_str(d, "%Y-%m-%d").is_ok().then(|| d.to_string());
     if s.len() == 8 && s.chars().all(|c| c.is_ascii_digit()) {
-        return Some(format!("{}-{}-{}", &s[0..4], &s[4..6], &s[6..8]));
+        return real(&format!("{}-{}-{}", &s[0..4], &s[4..6], &s[6..8]));
     }
     if let Ok(ts) = s.parse::<i64>() {
         let secs = if ts > 1_000_000_000_000 { ts / 1000 } else { ts };
@@ -154,9 +159,15 @@ fn format_epoch_or_date(raw: &str) -> Option<String> {
         }
     }
     if s.len() >= 10 && &s[4..5] == "-" && &s[7..8] == "-" {
-        return Some(s[..10].to_string());
+        return real(&s[..10]);
     }
     None
+}
+
+/// Charge in percent. Nearly every phone counts to 100, a few use another scale.
+fn level_pct(level: i64, scale: Option<i64>) -> i64 {
+    let full = scale.filter(|s| *s > 0).unwrap_or(100);
+    ((level as f64 * 100.0 / full as f64).round() as i64).clamp(0, 100)
 }
 
 /// Android reports battery temperature in tenths of a degree Celsius
@@ -216,6 +227,27 @@ fn first_uint(s: &str) -> Option<i64> {
     None
 }
 
+/// Total and free GB from the `df /data` of Android 5, which has no `stat`:
+/// "/data  11.9G  5.2G  6.7G  4096"
+fn android5_storage(line: &str) -> Option<(f64, f64)> {
+    let cols: Vec<&str> = line.split_whitespace().collect();
+    let [path, total, _used, free, block] = cols[..] else { return None };
+    if path != "/data" || block.parse::<u32>().is_err() {
+        return None;
+    }
+    let gb = |s: &str| {
+        let unit = match s.chars().last()? {
+            'K' => 1024f64,
+            'M' => 1024f64.powi(2),
+            'G' => 1024f64.powi(3),
+            'T' => 1024f64.powi(4),
+            _ => return None,
+        };
+        Some(s[..s.len() - 1].parse::<f64>().ok()? * unit / 1e9)
+    };
+    Some((gb(total)?, gb(free)?)).filter(|(t, _)| *t > 0.0)
+}
+
 pub fn parse_fast_adb_dump(
     raw_out: &str,
     serial_hint: &str,
@@ -235,6 +267,8 @@ pub fn parse_fast_adb_dump(
     let mut ac_on = false;
     let mut usb_on = false;
     let mut wl_on = false;
+    let mut dock_on = false;
+    let mut scale: Option<i64> = None;
     let mut raw_curr: Option<i64> = None;
     let mut raw_curr_is_ua = false;
     let mut sys_cap_full: Option<i64> = None;
@@ -255,8 +289,7 @@ pub fn parse_fast_adb_dump(
         }
         if line.starts_with("MemTotal:") {
             if let Some(kb) = first_uint(line) {
-                let gb = (kb as f64 / (1024.0 * 1024.0)).ceil() as i64;
-                t.ram_total_gb = Some(format!("{} GB", gb));
+                t.ram_total_gb = Some(format_ram(kb));
             }
             continue;
         }
@@ -282,6 +315,16 @@ pub fn parse_fast_adb_dump(
             }
             continue;
         }
+        if t.storage_summary.is_none() {
+            if let Some((total_gb, free_gb)) = android5_storage(line) {
+                let used_gb = (total_gb - free_gb).max(0.0);
+                t.storage_summary = Some(format_storage_tier(total_gb));
+                t.storage_used_gb = Some((used_gb * 10.0).round() / 10.0);
+                t.storage_free_gb = Some((free_gb * 10.0).round() / 10.0);
+                t.storage_used_pct = Some(((used_gb / total_gb * 100.0).round() as i64).clamp(0, 100));
+                continue;
+            }
+        }
 
         let low = line.to_lowercase();
         if low.starts_with("ac powered:") {
@@ -290,10 +333,12 @@ pub fn parse_fast_adb_dump(
             usb_on = low.contains("true");
         } else if low.starts_with("wireless powered:") {
             wl_on = low.contains("true");
+        } else if low.starts_with("dock powered:") {
+            dock_on = low.contains("true");
+        } else if low.starts_with("scale:") && scale.is_none() {
+            scale = first_uint(line);
         } else if low.starts_with("level:") && t.battery_current_level.is_none() {
-            if let Some(v) = first_uint(line) {
-                t.battery_current_level = Some(v.clamp(0, 100));
-            }
+            t.battery_current_level = first_uint(line);
         } else if low.starts_with("status:") && t.battery_status.is_none() {
             if let Some(code) = first_uint(line) {
                 t.battery_status = Some(
@@ -350,6 +395,15 @@ pub fn parse_fast_adb_dump(
                     t.battery_asoc = Some(v);
                 }
             }
+        } else if low.contains("/fg_asoc:") {
+            // Older Samsung phones; `dumpsys battery` wins where it has the value
+            if t.battery_asoc.is_none() {
+                t.battery_asoc = first_uint(line).filter(|v| (1..=100).contains(v));
+            }
+        } else if low.contains("/battery_cycle:") {
+            if t.battery_cycles.is_none() {
+                t.battery_cycles = first_uint(line).filter(|v| (1..10_000).contains(v)).map(|v| v as f64);
+            }
         } else if low.contains("msavedbatteryusage") || low.contains("battery_cycle:") || low.contains("/cycle_count:") {
             if let Some(v) = first_uint(line) {
                 if low.contains("msavedbatteryusage") {
@@ -395,6 +449,8 @@ pub fn parse_fast_adb_dump(
         }
     }
 
+    t.battery_current_level = t.battery_current_level.map(|v| level_pct(v, scale));
+
     // Power source
     t.power_source = Some(
         if ac_on {
@@ -403,6 +459,8 @@ pub fn parse_fast_adb_dump(
             "USB"
         } else if wl_on {
             "Wireless"
+        } else if dock_on {
+            "Dock"
         } else {
             "Battery"
         }
@@ -507,6 +565,8 @@ pub fn parse_live_telemetry_dump(
     let mut ac_on = false;
     let mut usb_on = false;
     let mut wl_on = false;
+    let mut dock_on = false;
+    let mut scale: Option<i64> = None;
     let mut sys_vals: HashMap<String, String> = HashMap::new();
     let mut parcel_now: Vec<String> = Vec::new();
     let mut parcel_avg: Vec<String> = Vec::new();
@@ -576,8 +636,12 @@ pub fn parse_live_telemetry_dump(
             usb_on = low.contains("true");
         } else if low.starts_with("wireless powered:") {
             wl_on = low.contains("true");
+        } else if low.starts_with("dock powered:") {
+            dock_on = low.contains("true");
+        } else if low.starts_with("scale:") && scale.is_none() {
+            scale = first_uint(line);
         } else if low.starts_with("level:") && s.level.is_none() {
-            s.level = first_uint(line).map(|v| v.clamp(0, 100));
+            s.level = first_uint(line);
         } else if low.starts_with("status:") && s.status == "Unknown" {
             if let Some(code) = first_uint(line) {
                 s.status = match code {
@@ -616,12 +680,15 @@ pub fn parse_live_telemetry_dump(
         }
     }
 
+    s.level = s.level.map(|v| level_pct(v, scale));
     s.power_source = if ac_on {
         "AC"
     } else if usb_on {
         "USB"
     } else if wl_on {
         "Wireless"
+    } else if dock_on {
+        "Dock"
     } else {
         "Battery"
     }
@@ -732,6 +799,145 @@ pub fn parse_live_telemetry_dump(
     (s, cur_cpu)
 }
 
+pub const TRADE_IN_MODE: &str = "Android trade-in mode";
+
+/// Reply of `tradeinmode getstatus`: Android 16 and later answer it while a
+/// freshly reset phone waits at its setup screens, before USB debugging exists.
+/// https://source.android.com/docs/core/perf/trade-in-mode
+pub fn parse_trade_in_status(raw: &str, phone_name: &str) -> Option<Telemetry> {
+    let json = raw.get(raw.find('{')?..=raw.rfind('}')?)?;
+    let v: serde_json::Value = serde_json::from_str(json).ok()?;
+    let bat = v.get("battery")?;
+    // Sizes come as text, counts as numbers
+    let num = |v: Option<&serde_json::Value>| {
+        v.and_then(|x| x.as_i64().or_else(|| x.as_str()?.trim().parse().ok()))
+    };
+    let text = |k: &str| {
+        v["product"][k].as_str().map(str::trim).filter(|s| !s.is_empty()).map(String::from)
+    };
+    let health = num(bat.get("health")).filter(|h| (1..=100).contains(h));
+    let cycles = num(bat.get("cycle_count")).filter(|c| (0..10_000).contains(c));
+    if health.is_none() && cycles.is_none() {
+        return None;
+    }
+    let (model, codename) = (text("model"), text("device"));
+    let maker = text("manufacturer").unwrap_or_default().to_lowercase();
+    let brand = match maker.as_str() {
+        "google" => "pixel",
+        "samsung" => "samsung",
+        _ => "android",
+    };
+    let marketing_name = resolve_marketing_name(model.as_deref(), None, codename.as_deref())
+        .or_else(|| model.clone())
+        .or_else(|| (!phone_name.is_empty()).then(|| phone_name.to_string()));
+    Some(Telemetry {
+        device_brand: brand.into(),
+        scan_mode: TRADE_IN_MODE.into(),
+        data_source: TRADE_IN_MODE.into(),
+        battery_status: Some("Phone not set up yet".into()),
+        screen_model: extract_screen_model(model.as_deref(), marketing_name.as_deref(), brand),
+        marketing_name,
+        model_number: model,
+        device_codename: codename,
+        meid_or_serial: v["serial"].as_str().filter(|s| !s.is_empty()).map(String::from),
+        battery_asoc: health,
+        battery_cycles: cycles.map(|c| c as f64),
+        battery_first_use: num(bat.get("first_usage_date")).and_then(|d| format_epoch_or_date(&d.to_string())),
+        storage_summary: num(v["storage"].get("capacity_bytes"))
+            .filter(|b| *b > 0)
+            .map(|b| format_storage_tier(b as f64 / 1e9)),
+        ..Default::default()
+    })
+}
+
+/// Picks the lines worth reading out of a bug report, which can run to
+/// hundreds of megabytes. Other services print "level:" and "status:" too, so
+/// where the battery section is marked, those count only inside it.
+#[derive(Default)]
+struct ReportFilter {
+    in_battery: bool,
+    battery_seen: bool,
+    everywhere: String,
+    battery: String,
+    unmarked: String,
+}
+
+impl ReportFilter {
+    fn line(&mut self, raw: &str) {
+        const VALUES: [&str; 12] = [
+            "level:", "scale:", "status:", "voltage:", "temperature:", "technology:", "charge counter:",
+            "ac powered:", "usb powered:", "wireless powered:", "dock powered:", "batterycurrentmicroamps",
+        ];
+        const ANYWHERE: [&str; 6] = [
+            "mSavedBattery", "battery FirstUseDate", "/sys/class/power_supply/", "POWER_SUPPLY_",
+            "STAT_STORAGE ", "battery_cycle:",
+        ];
+        let l = raw.trim();
+        if l.is_empty() || l.len() > 500 {
+            return;
+        }
+        if l.starts_with("Current Battery Service state") {
+            self.in_battery = true;
+            self.battery_seen = true;
+            return;
+        }
+        if l.starts_with("DUMP OF SERVICE") || l.starts_with("------") {
+            self.in_battery = false;
+            return;
+        }
+        let keep = |to: &mut String| {
+            to.push_str(l);
+            to.push('\n');
+        };
+        if l.starts_with("[ro.") || l.starts_with("MemTotal:") || ANYWHERE.iter().any(|k| l.contains(k)) {
+            keep(&mut self.everywhere);
+        } else if l.get(..20).unwrap_or(l).chars().any(|c| c == ':') || l.contains("icroamps") {
+            let low = l.to_lowercase();
+            if VALUES.iter().any(|v| low.starts_with(v)) {
+                if self.in_battery {
+                    keep(&mut self.battery);
+                } else if !self.battery_seen {
+                    keep(&mut self.unmarked);
+                }
+            }
+        }
+    }
+
+    fn finish(self) -> String {
+        self.everywhere + if self.battery_seen { &self.battery } else { &self.unmarked }
+    }
+}
+
+/// Reads any text file: UTF-8 with damaged bytes, or the UTF-16 that Windows
+/// PowerShell writes for `adb shell dumpsys battery > file.txt`.
+fn filter_report(input: impl Read) -> Result<String, String> {
+    let mut reader = BufReader::with_capacity(256 * 1024, input);
+    let mut filter = ReportFilter::default();
+    let fail = |e: std::io::Error| format!("Cannot read file: {}", e);
+    let start = reader.fill_buf().map_err(fail)?;
+    let wide = match start {
+        [0xFF, 0xFE, ..] => Some(u16::from_le_bytes as fn([u8; 2]) -> u16),
+        [0xFE, 0xFF, ..] => Some(u16::from_be_bytes as fn([u8; 2]) -> u16),
+        _ => None,
+    };
+    if let Some(unit) = wide {
+        let mut raw = Vec::new();
+        // Only hand-made dumps come as UTF-16; those are small
+        reader.take(64 * 1024 * 1024).read_to_end(&mut raw).map_err(fail)?;
+        let units: Vec<u16> = raw[2..].chunks_exact(2).map(|b| unit([b[0], b[1]])).collect();
+        String::from_utf16_lossy(&units).lines().for_each(|l| filter.line(l));
+        return Ok(filter.finish());
+    }
+    let mut line = Vec::new();
+    loop {
+        line.clear();
+        if reader.read_until(b'\n', &mut line).map_err(fail)? == 0 {
+            return Ok(filter.finish());
+        }
+        filter.line(String::from_utf8_lossy(&line).trim_start_matches('\u{feff}'));
+    }
+}
+
 pub fn parse_dumpstate_archive_or_file(
     path: &Path,
     phone_name_reference: Option<&str>,
@@ -741,49 +947,30 @@ pub fn parse_dumpstate_archive_or_file(
         .and_then(|e| e.to_str())
         .unwrap_or("")
         .to_lowercase();
-    let mut combined = String::new();
-
-    if ext == "zip" {
+    let combined = if ext == "zip" {
         let file = File::open(path).map_err(|e| format!("Cannot open zip: {}", e))?;
         let mut archive = zip::ZipArchive::new(file).map_err(|e| format!("Invalid zip: {}", e))?;
-        let mut target_idx = None;
-        for i in 0..archive.len() {
-            if let Ok(entry) = archive.by_index(i) {
+        // The report itself is by far the largest of the matching files
+        let idx = (0..archive.len())
+            .filter_map(|i| {
+                let entry = archive.by_index(i).ok()?;
                 let n = entry.name().to_lowercase();
-                if (n.contains("dumpstate") || n.contains("bugreport")) && n.ends_with(".txt") {
-                    target_idx = Some(i);
-                    break;
-                }
-            }
-        }
-        let idx = target_idx.ok_or_else(|| "No dumpstate/bugreport .txt found in archive.".to_string())?;
+                let fits = (n.contains("dumpstate") || n.contains("bugreport")) && n.ends_with(".txt");
+                fits.then(|| (entry.size(), i))
+            })
+            .max()
+            .map(|(_, i)| i)
+            .ok_or("This ZIP is not an Android bug report (no dumpstate or bugreport .txt inside).")?;
         let entry = archive.by_index(idx).map_err(|e| e.to_string())?;
-        let reader = BufReader::new(entry);
-        for line in reader.lines().map_while(Result::ok) {
-            let l = line.trim();
-            if l.starts_with('[')
-                || l.starts_with("MemTotal:")
-                || l.contains("mSavedBattery")
-                || l.starts_with("level:")
-                || l.starts_with("status:")
-                || l.starts_with("voltage:")
-                || l.starts_with("temperature:")
-                || l.starts_with("technology:")
-                || l.starts_with("charge counter:")
-                || l.starts_with("AC powered:")
-                || l.starts_with("USB powered:")
-                || l.starts_with("Wireless powered:")
-            {
-                combined.push_str(l);
-                combined.push('\n');
-            }
-        }
+        filter_report(entry)?
     } else {
-        let raw = fs::read_to_string(path).map_err(|e| format!("Cannot read file: {}", e))?;
-        combined = raw;
-    }
+        filter_report(File::open(path).map_err(|e| format!("Cannot open file: {}", e))?)?
+    };
 
     let mut t = parse_fast_adb_dump(&combined, "", phone_name_reference);
+    if t.battery_current_level.is_none() && t.battery_asoc.is_none() {
+        return Err("This file has no battery data. Choose an Android bug report (.zip or .txt).".into());
+    }
     t.scan_mode = "Local Archive".to_string();
     t.data_source = path
         .file_name()
@@ -834,39 +1021,64 @@ pub fn format_diagnostic_report(user_label: &str, phone_name: &str, t: &Telemetr
     lines.join("\n")
 }
 
-pub fn append_csv_master_log(csv_path: &Path, user_label: &str, t: &Telemetry) -> Result<(), String> {
+const CSV_HEADER: &str = "Date,User,Brand,Scan_Mode,Device_Model,Model_Code,Firmware,Serial_Number,Battery_Health_Pct,Battery_Grade,Capacity_mAh,Design_mAh,Charge_Cycles,Current_Level_Pct,First_Use_Date,Storage_Tier,Storage_Used_GB,Storage_Free_GB,Source";
+
+/// What happened to a row for the Master Log CSV
+#[derive(Debug, PartialEq)]
+pub enum CsvSaved {
+    Added,
+    /// The CSV is in use, as Excel does while it is open. The row waits in a
+    /// second file and goes in with the next scan.
+    Waiting,
+}
+
+fn append_text(path: &Path, text: &str) -> std::io::Result<()> {
+    OpenOptions::new().create(true).append(true).open(path)?.write_all(text.as_bytes())
+}
+
+pub fn append_csv_master_log(csv_path: &Path, user_label: &str, t: &Telemetry) -> Result<CsvSaved, String> {
     if let Some(parent) = csv_path.parent() {
         fs::create_dir_all(parent).map_err(|e| e.to_string())?;
     }
-    let needs_header = !csv_path.exists() || fs::metadata(csv_path).map(|m| m.len() == 0).unwrap_or(true);
-    let mut file = OpenOptions::new()
-        .create(true)
-        .append(true)
-        .open(csv_path)
-        .map_err(|e| e.to_string())?;
-
-    if needs_header {
-        writeln!(
-            file,
-            "Date,User,Brand,Scan_Mode,Device_Model,Model_Code,Firmware,Serial_Number,Battery_Health_Pct,Battery_Grade,Capacity_mAh,Design_mAh,Charge_Cycles,Current_Level_Pct,First_Use_Date,Storage_Tier,Storage_Used_GB,Storage_Free_GB,Source"
-        )
-        .map_err(|e| e.to_string())?;
+    let row = csv_row(user_label, t) + "\n";
+    let waiting = csv_path.with_extension("waiting.csv");
+    let earlier = fs::read_to_string(&waiting).unwrap_or_default();
+    let mut text = String::new();
+    if fs::metadata(csv_path).map_or(true, |m| m.len() == 0) {
+        // The mark in front tells Excel this is UTF-8; without it, it garbles
+        // Korean labels and accents
+        text = format!("\u{feff}{}\n", CSV_HEADER);
     }
+    text.push_str(&earlier);
+    text.push_str(&row);
+    match append_text(csv_path, &text) {
+        Ok(()) => {
+            if !earlier.is_empty() {
+                // If this fails the rows would come twice, so empty it as well
+                let _ = fs::write(&waiting, "");
+                let _ = fs::remove_file(&waiting);
+            }
+            Ok(CsvSaved::Added)
+        }
+        Err(e) => append_text(&waiting, &row).map(|_| CsvSaved::Waiting).map_err(|_| e.to_string()),
+    }
+}
 
+fn csv_row(user_label: &str, t: &Telemetry) -> String {
     let now = Local::now().format("%Y-%m-%d %H:%M:%S").to_string();
     let (grade, _) = grade_battery_health(t.battery_asoc);
     let esc = |s: &str| {
-        // A cell starting with = + @ runs as a formula in Excel; keep labels as text
-        let s = if s.starts_with(['=', '+', '@']) { format!("'{}", s) } else { s.to_string() };
+        // A cell starting with = + - @ runs as a formula in Excel; keep labels as text
+        let s = if s.starts_with(['=', '+', '-', '@']) { format!("'{}", s) } else { s.to_string() };
         let s = s.as_str();
-        if s.contains(',') || s.contains('"') || s.contains('\n') {
+        if s.contains([',', '"', '\n', '\r']) {
             format!("\"{}\"", s.replace('"', "\"\""))
         } else {
             s.to_string()
         }
     };
 
-    let row = [
+    [
         esc(&now),
         esc(user_label),
         esc(&t.device_brand),
@@ -887,9 +1099,7 @@ pub fn append_csv_master_log(csv_path: &Path, user_label: &str, t: &Telemetry) -
         t.storage_free_gb.map(|v| v.to_string()).unwrap_or_default(),
         esc(&t.data_source),
     ]
-    .join(",");
-
-    writeln!(file, "{}", row).map_err(|e| e.to_string())
+    .join(",")
 }
 
 #[cfg(test)]
@@ -932,6 +1142,12 @@ mod tests {
         assert_eq!(format_epoch_or_date("20250201").as_deref(), Some("2025-02-01"));
         assert_eq!(format_epoch_or_date("[0]"), None);
         assert_eq!(format_epoch_or_date(""), None);
+        assert_eq!(format_epoch_or_date("1738368000").as_deref(), Some("2025-02-01"));
+        assert_eq!(format_epoch_or_date("2025-02-01 10:00").as_deref(), Some("2025-02-01"));
+        // Not dates, and never a reason to stop the app
+        for odd in ["99999999", "20251340", "2025-13-40", "\u{c624}\u{b298}\u{c740} 2025", "abc\u{e9}-01-01-01"] {
+            assert_eq!(format_epoch_or_date(odd), None, "{odd}");
+        }
     }
 
     // Trimmed from a real Galaxy S25+ (SM-S936U, One UI 9) `dumpsys battery`
@@ -1135,6 +1351,146 @@ __PARCEL_END__
     }
 
     #[test]
+    fn older_phones() {
+        let dump = "\
+[ro.product.manufacturer]: [samsung]
+Filesystem               Size     Used     Free   Blksize
+/data                   11.9G     5.2G     6.7G   4096
+  level: 60
+/sys/class/power_supply/battery/fg_asoc: 87
+/sys/class/power_supply/battery/battery_cycle: 612
+";
+        let t = parse_fast_adb_dump(dump, "", None);
+        assert_eq!((t.battery_asoc, t.battery_cycles), (Some(87), Some(612.0)));
+        assert_eq!((t.storage_summary.as_deref(), t.storage_free_gb), (Some("16 GB"), Some(7.2)));
+        // A newer phone's own answer stays
+        let t = parse_fast_adb_dump(
+            "mSavedBatteryAsoc: [98]\nmSavedBatteryUsage: [49036]\n/x/fg_asoc: 90\n/x/battery_cycle: 3\n", "", None,
+        );
+        assert_eq!((t.battery_asoc, t.battery_cycles), (Some(98), Some(490.36)));
+    }
+
+    #[test]
+    fn level_scale_and_dock_power() {
+        let dump = "  Dock powered: true\n  level: 500\n  scale: 1000\n";
+        let t = parse_fast_adb_dump(dump, "", None);
+        assert_eq!((t.battery_current_level, t.power_source.as_deref()), (Some(50), Some("Dock")));
+        let (s, _) = parse_live_telemetry_dump(dump, None);
+        assert_eq!((s.level, s.power_source.as_str()), (Some(50), "Dock"));
+    }
+
+    fn temp_file(name: &str, bytes: &[u8]) -> std::path::PathBuf {
+        let p = std::env::temp_dir().join(format!("sbr_{}_{}", std::process::id(), name));
+        fs::write(&p, bytes).unwrap();
+        p
+    }
+
+    const REPORT: &str = "\
+[ro.product.manufacturer]: [samsung]
+[ro.product.model]: [SM-S936U]
+DUMP OF SERVICE audio:
+  level: 7
+  status: 1
+DUMP OF SERVICE battery:
+Current Battery Service state:
+  USB powered: true
+  status: 3
+  level: 84
+  temperature: 251
+  battery FirstUseDate: [20250201]
+  mSavedBatteryAsoc: [98]
+DUMP OF SERVICE other:
+  temperature: 990
+";
+
+    fn check_report(path: &Path) {
+        let t = parse_dumpstate_archive_or_file(path, None).unwrap();
+        fs::remove_file(path).unwrap();
+        assert_eq!((t.battery_current_level, t.battery_asoc), (Some(84), Some(98)));
+        assert_eq!(t.battery_status.as_deref(), Some("Discharging"));
+        assert_eq!(t.battery_first_use.as_deref(), Some("2025-02-01"));
+        assert_eq!(t.battery_temp_c, Some(25.1));
+        assert_eq!(t.marketing_name.as_deref(), Some("Galaxy S25+"));
+    }
+
+    #[test]
+    fn bug_reports_in_every_form() {
+        // A damaged byte early on must not hide what follows
+        let mut damaged = b"junk \xff\xfe\x80 line\n".to_vec();
+        damaged.extend_from_slice(REPORT.as_bytes());
+        check_report(&temp_file("damaged.txt", &damaged));
+
+        let wide: Vec<u8> = std::iter::once(0xFEFFu16)
+            .chain(REPORT.encode_utf16())
+            .flat_map(u16::to_le_bytes)
+            .collect();
+        check_report(&temp_file("utf16.txt", &wide));
+
+        let mut zip = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
+        let opts = zip::write::SimpleFileOptions::default();
+        zip.start_file("dumpstate_log.txt", opts).unwrap();
+        zip.write_all(b"small log\n").unwrap();
+        zip.start_file("bugreport-pa2q-2026.txt", opts).unwrap();
+        zip.write_all(&damaged).unwrap();
+        check_report(&temp_file("report.zip", &zip.finish().unwrap().into_inner()));
+
+        // `adb shell dumpsys battery` on its own, without the heading
+        let bare = temp_file("bare.txt", b"  level: 55\n  status: 2\n");
+        assert_eq!(parse_dumpstate_archive_or_file(&bare, None).unwrap().battery_current_level, Some(55));
+        fs::remove_file(bare).unwrap();
+    }
+
+    #[test]
+    fn files_without_battery_data_are_refused() {
+        for (name, body) in [("empty.txt", &b""[..]), ("shopping.txt", b"milk\neggs: 12\n")] {
+            let p = temp_file(name, body);
+            let err = parse_dumpstate_archive_or_file(&p, Some("Galaxy S25")).unwrap_err();
+            fs::remove_file(p).unwrap();
+            assert!(err.contains("no battery data"), "{err}");
+        }
+    }
+
+    // Example from Google's trade-in mode page
+    #[test]
+    fn trade_in_status() {
+        let raw = r#"{"battery":{"cycle_count":16,"health":100,"state":2,"manufacturing_date":1653004800,"first_usage_date":0},
+            "storage":{"useful_lifetime_remaining":99,"capacity_bytes":"128000000000"},"launch_level":33,
+            "locks":{"factory_reset_protection":false},
+            "product":{"brand":"google","device":"panther","manufacturer":"Google","model":"Pixel 7","name":"panther"},
+            "imeis":["TEST"],"serial":"TESTTRADEIN1"}"#;
+        let t = parse_trade_in_status(raw, "ADB Device").unwrap();
+        assert_eq!((t.battery_asoc, t.battery_cycles), (Some(100), Some(16.0)));
+        assert_eq!((t.marketing_name.as_deref(), t.device_brand.as_str()), (Some("Pixel 7"), "pixel"));
+        assert_eq!(t.storage_summary.as_deref(), Some("128 GB"));
+        assert_eq!((t.battery_first_use, t.battery_current_level), (None, None));
+        // Zero is "not known" here, never a dead battery
+        assert!(parse_trade_in_status(r#"{"battery":{"health":0}}"#, "").is_none());
+        assert!(parse_trade_in_status("/system/bin/sh: tradeinmode: inaccessible or not found", "").is_none());
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn rows_wait_while_the_csv_is_open_in_excel() {
+        use std::os::windows::fs::OpenOptionsExt;
+        let dir = std::env::temp_dir().join(format!("sbr_csv_wait_{}", std::process::id()));
+        let csv = dir.join("log.csv");
+        let t = Telemetry::default();
+        assert_eq!(append_csv_master_log(&csv, "one", &t), Ok(CsvSaved::Added));
+        // Excel lets others read the file, not write to it
+        let excel = OpenOptions::new().read(true).share_mode(1).open(&csv).unwrap();
+        assert_eq!(append_csv_master_log(&csv, "two", &t), Ok(CsvSaved::Waiting));
+        assert_eq!(append_csv_master_log(&csv, "three", &t), Ok(CsvSaved::Waiting));
+        drop(excel);
+        assert_eq!(append_csv_master_log(&csv, "four", &t), Ok(CsvSaved::Added));
+        let text = fs::read_to_string(&csv).unwrap();
+        let left: Vec<_> = fs::read_dir(&dir).unwrap().collect();
+        fs::remove_dir_all(&dir).unwrap();
+        let who: Vec<&str> = text.lines().skip(1).map(|l| l.split(',').nth(1).unwrap()).collect();
+        assert_eq!(who, ["one", "two", "three", "four"]);
+        assert_eq!(left.len(), 1); // nothing left waiting
+    }
+
+    #[test]
     fn csv_quotes_commas_and_formulas() {
         let dir = std::env::temp_dir().join(format!("sbr_csv_test_{}", std::process::id()));
         let csv = dir.join("log.csv");
@@ -1145,6 +1501,7 @@ __PARCEL_END__
         let _ = fs::remove_dir_all(&dir);
         let rows: Vec<&str> = out.lines().collect();
         assert_eq!(rows.len(), 3); // header written once
+        assert!(rows[0].starts_with("\u{feff}Date,"));
         assert!(rows[1].contains("\"'=HYPERLINK(\"\"x\"\")\""), "{}", rows[1]);
         assert!(rows[2].contains("\"Bench 3, \"\"rush\"\"\""), "{}", rows[2]);
     }

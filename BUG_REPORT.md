@@ -71,6 +71,7 @@ Testing itself changed no app code. Bugs 1 to 6, 10, 11 and 14 were fixed afterw
 - **Fix:** add a status line, and connect or remove Cancel.
 
 ### 7. One bad settings value resets every setting
+- **Fixed (after 5.8.0):** each value is read by itself, the damaged file is kept as `settings.json.bak`, and a message says so at the next start. Settings are written in one step, so a power cut cannot leave half a file.
 - **What happens:** one value of the wrong type (`"font_scale":"120"`), or a cut-off file, silently gives defaults: shop name blank, output folder changed. With the wrong-type value, the next settings change then overwrote the file, so the old values were gone for good.
 - **Steps (scratch copy):** put that value in settings.json, start the app, change any setting.
 - **Should:** keep the good values, keep a copy of the bad file, and tell the user.
@@ -79,6 +80,7 @@ Testing itself changed no app code. Bugs 1 to 6, 10, 11 and 14 were fixed afterw
 - **Fix:** read each field separately and save a `.bak` first.
 
 ### 8. Live stops for good after a short hiccup
+- **Fixed (after 5.8.0):** Live keeps asking, less often, greys out the old readings, and goes on when the phone answers.
 - **What happens:** after about 3 failed reads (5 seconds), Live stops while the app still says Connected. The old numbers stay and the message is invisible.
 - **Steps (simulated):** start Live and pause replies for 5 seconds.
 - **Should:** retry, and grey out old values.
@@ -87,7 +89,7 @@ Testing itself changed no app code. Bugs 1 to 6, 10, 11 and 14 were fixed afterw
 - **Fix:** keep retrying while the phone is connected.
 
 ### 9. A scan is lost from the CSV if the file is locked
-- **Partly fixed:** there is now a visible warning. The row is still not added later by itself.
+- **Fixed (after 5.8.0):** the row waits in `SB_Reader_Master_Log.waiting.csv` beside the CSV and goes in with the next scan. The status line says so.
 - **What happens:** while another program holds the CSV locked (as Excel does), the new row is dropped with no warning.
 - **Steps:** lock the master CSV, then scan. The row count stayed at 17.
 - **Should:** warn, and add the row later.
@@ -113,6 +115,7 @@ Testing itself changed no app code. Bugs 1 to 6, 10, 11 and 14 were fixed afterw
 - Screenshot: `font-130-hidden-rows.png`
 
 ### 12. Bug report ZIP problems
+- **Fixed (after 5.8.0):** damaged bytes and UTF-16 are read, the first-use date is found, battery values come only from the battery section, and files without battery data are refused in plain words. The largest matching file in the ZIP is used.
 - **What happens:** one unusual byte discards everything after it, and the result is saved as N/A. First-use date is never read from a ZIP. An unrelated or empty .txt is accepted as a scan of the connected phone. UTF-16 text gives "stream did not contain valid UTF-8".
 - **Steps:** use Local ZIP with such files.
 - **Should:** tolerate bad bytes and reject files with no battery data in plain words.
@@ -121,6 +124,7 @@ Testing itself changed no app code. Bugs 1 to 6, 10, 11 and 14 were fixed afterw
 - **Fix:** decode loosely and require battery fields.
 
 ### 13. "Full Bugreport" only runs the normal quick scan
+- **Fixed (after 5.8.0):** the button is now called "Scan Again", and "Local ZIP" is "Open Bug Report".
 - **Steps:** press it on the Log tab. It finished in 310 ms, marked "Fast ADB".
 - **How bad:** medium, the button is misleading.
 - **Cause:** the scan type is ignored, lib.rs:1070.
@@ -134,6 +138,7 @@ Testing itself changed no app code. Bugs 1 to 6, 10, 11 and 14 were fixed afterw
 - **Cause:** lib.rs:1015-1024.
 
 ### 15. Missing or broken ADB gives poor advice
+- **Fixed (after 5.8.0):** the message says which part is missing or blocked and what to do about it.
 - **What happens:** if adb.exe is missing (for example removed by antivirus), the startup screen just says "No phone". After a scan, Log says "ADB not found", but the tip says to unlock the phone. If adb.exe is present but broken, the app says to enable USB debugging.
 - **Steps (scratch copy):** run without adb.exe, then with a wrong program named adb.exe.
 - **Should:** say part of SB-Reader is missing or blocked, and to reinstall or check antivirus.
@@ -141,6 +146,7 @@ Testing itself changed no app code. Bugs 1 to 6, 10, 11 and 14 were fixed afterw
 - **Cause:** adb.rs:258-259, 289-292, 513-514.
 
 ### 16. Settings that cannot be saved are lost without a word
+- **Fixed (after 5.8.0):** the status line says the setting could not be saved.
 - **What happens:** with a read-only settings file, a new shop name looks accepted but is not saved and is gone at the next start.
 - **Steps (scratch copy):** make settings.json read-only and change the shop name.
 - **Should:** say the setting could not be saved.
@@ -148,6 +154,7 @@ Testing itself changed no app code. Bugs 1 to 6, 10, 11 and 14 were fixed afterw
 - **Cause:** the save error is ignored, lib.rs:1244, 1277, 1291, 1687.
 
 ### 17. Smaller confirmed problems
+**Fixed (after 5.8.0):** all of these except the model code, the capacity figures and the very long label.
 - **Model code:** the Canadian test phone calls itself SM-S936W (its firmware name agrees), but the title and Model / Build say SM-S936U. The app prefers `ro.boot.em.model` over `ro.product.model`, parser.rs:429. Whether that choice was deliberate is not known.
 - **Log history shows every health figure in the same colour** (green in dark mode), even 1% and 71%. index.html:2728.
 - **RAM reads low:** the 12 GB S25+ shows 11 GB; a simulated 16 GB phone shows 15 GB. parser.rs:253.
@@ -163,6 +170,8 @@ Testing itself changed no app code. Bugs 1 to 6, 10, 11 and 14 were fixed afterw
 - **Possible crash:** the parser panicked in a test on odd non-English model or date text (parser.rs:156, models.rs:161). The release build is set to close on a panic. Unlikely in practice.
 
 ## B. Suspicions, not proven
+**Fixed (after 5.8.0):** 16 GB storage, and the window on small screens (it now fits 460 units of height and opens maximized there; not seen on a real small screen).
+
 - The S25+ also reports a second health figure of 94 (`mSavedBatteryBsoh`); the app shows 98. Which is better for customers is unknown.
 - The app shows SM-S936U while the phone's own model property is SM-S936W (parser.rs:423).
 - Some non-Samsung currents may be off by 1000 times (parser.rs:123).

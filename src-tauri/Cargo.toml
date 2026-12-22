@@ -27,6 +27,7 @@ open = "5"
 qrcode = { version = "0.14", default-features = false, features = ["svg"] }
 zip = { version = "2", default-features = false, features = ["deflate"] }
 ureq = { version = "2", features = ["json"] }
+ring = "0.17" # checksum of a downloaded update; already used by rustls
 
 # iPhones over USB, through the Apple service already on the PC (apple.rs)
 idevice = { version = "0.1.68", default-features = false, features = ["ring", "usbmuxd", "diagnostics_relay", "pair"] }

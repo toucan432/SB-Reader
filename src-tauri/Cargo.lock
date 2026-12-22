@@ -3007,6 +3007,7 @@ dependencies = [
  "plist",
  "qrcode",
  "regex",
+ "ring",
  "rustls",
  "serde",
  "serde_json",
