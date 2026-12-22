@@ -93,7 +93,9 @@ live readings. Checked on an iPhone 8 (iOS 16) and an iPhone 11 (iOS 27), where 
 **Settings > Battery**. iPhones do not share a first-use date, RAM or security patch, and some do not share
 temperature. iPhones with USB-C (iPhone 15 and later) are not supported yet.
 
-Samsung Galaxy phones and Google Pixel phones get full battery health and cycle data.
+Samsung Galaxy phones and Google Pixel phones get full battery health and cycle data. Newer Galaxy phones
+store two health figures that can differ by a few percent. Samsung does not say which one is right, so
+SB-Reader shows the lower one.
 Other Android phones connect and show live readings, but the battery health fields depend on what the
 manufacturer exposes.
 
@@ -119,7 +121,7 @@ both installers attached.
 
 ## Code signing policy
 
-Releases up to v5.8.0 are not code-signed. Signing through the SignPath Foundation is being set up.
+Releases up to v5.9.0 are not code-signed. Signing through the SignPath Foundation is being set up.
 The [code signing policy](CODE_SIGNING_POLICY.md) covers what gets signed, who approves it, and privacy.
 
 ## License
