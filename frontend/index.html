@@ -2977,7 +2977,7 @@
 
   // Enough to tell this phone from the others
   function rsWho(p) {
-    const id = p.imei ? `IMEI ${p.imei}` : p.serial_end ? `serial number ending in ${p.serial_end}` : "";
+    const id = p.imei ? `IMEI ${p.imei}` : p.serial_end ? `serial number ending in ${p.serial_end}` : p.id ? `chip number ending in ${p.id.slice(-4)}` : "";
     return (p.name || "Unknown iPhone") + (id ? ", " + id : "");
   }
 

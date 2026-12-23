@@ -397,13 +397,35 @@ fn locked(path: &Path) -> bool {
 }
 
 static FLASHING: AtomicBool = AtomicBool::new(false);
+static UPDATING: AtomicBool = AtomicBool::new(false);
+
+/// Held while SB-Reader updates itself, because the installer closes the app and
+/// its workers. None if an iPhone is being restored. Both sides first say what
+/// they do and then look at the other, so they can never both go on.
+pub struct AppUpdate(());
+
+impl AppUpdate {
+    pub fn begin() -> Option<AppUpdate> {
+        if UPDATING.swap(true, Ordering::SeqCst) {
+            return None;
+        }
+        let update = AppUpdate(());
+        busy().is_none().then_some(update)
+    }
+}
+
+impl Drop for AppUpdate {
+    fn drop(&mut self) {
+        UPDATING.store(false, Ordering::SeqCst);
+    }
+}
 
 /// Why the app must stay open now, if it must. Covers the download that comes
 /// before a restore too: closing the app then would drop the restore unnoticed.
 pub fn busy() -> Option<&'static str> {
     if running() {
         Some("An iPhone is being restored. Do not unplug it, and keep SB-Reader open until it is done.")
-    } else if FLASHING.load(Ordering::Relaxed) {
+    } else if FLASHING.load(Ordering::SeqCst) {
         Some("iOS is still being prepared, and the iPhone was not changed yet. Press Stop first if you do not want to go on.")
     } else {
         None
@@ -429,6 +451,9 @@ pub fn flash(ids: &[String], choice: Choice, confirmed: bool, say: Say) -> Resul
         return Err("A restore is already running.".into());
     }
     let _clear = Clear(&FLASHING);
+    if UPDATING.load(Ordering::SeqCst) {
+        return Err("SB-Reader is being updated. Start the flash after that.".into());
+    }
     STOP_DOWNLOAD.store(false, Ordering::Relaxed);
     let phones = pick(&found_now(), ids, choice, confirmed)?;
     let mut models: Vec<&str> = Vec::new();
@@ -471,6 +496,10 @@ fn pick(found: &[Target], ids: &[String], choice: Choice, confirmed: bool) -> Re
         if phones.iter().any(|p| p.ecid == phone.ecid) {
             return Err("The same iPhone was picked twice.".into());
         }
+        let twin = |t: &&Target| t.model == phone.model && t.serial.is_none() && !ids.contains(&t.id());
+        if choice == Choice::Erase && phone.serial.is_none() && found.iter().any(|t| twin(&t)) {
+            return Err("Two iPhones of this model are in DFU mode and look the same from here. Unplug the one you do not want to erase.".into());
+        }
         allowed(phone, id, choice, confirmed).map_err(|why| phone.said(ids.len(), why))?;
         phones.push(phone.clone());
     }
@@ -503,7 +532,7 @@ fn start(ids: &[String], choice: Choice, confirmed: bool, say: Say) -> Result<()
                 let id = format!("{:016X}", job.ecid);
                 if let Err(why) = work(job, &|v| say(about(&id, v))) {
                     let stage = Stage::Untouched;
-                    say(about(&id, json!({ "end": "failed", "stage": stage, "text": why, "next": stage.next() })));
+                    say(about(&id, json!({ "end": "failed", "stage": stage, "text": why, "next": stage.next(choice) })));
                 }
             });
         }
@@ -564,7 +593,7 @@ fn work(job: &Job, say: Say) -> Result<(), String> {
     }
     let _ = worker.wait();
     if !ended {
-        say(json!({ "end": "failed", "stage": stage, "text": "The restore stopped unexpectedly.", "next": stage.next() }));
+        say(json!({ "end": "failed", "stage": stage, "text": "The restore stopped unexpectedly.", "next": stage.next(job.choice) }));
     }
     Ok(())
 }
@@ -593,12 +622,13 @@ enum Stage {
 }
 
 impl Stage {
-    /// What to do after a failure
-    fn next(self) -> &'static str {
-        match self {
-            Stage::Untouched => "Nothing on the iPhone was changed.",
-            Stage::Recovery => "iOS was not touched yet. If the iPhone shows a cable and a computer, press Exit recovery to start it normally.",
-            Stage::Installing => "The iPhone needs another restore before it can be used. Leave it plugged in. If it shows a cable and a computer, choose Erase everything and press Start Flash again, which deletes everything on it. If the screen stays black, use the DFU steps below.",
+    /// What to do after a failure. After Keep data, an erase is never the first advice.
+    fn next(self, choice: Choice) -> &'static str {
+        match (self, choice) {
+            (Stage::Untouched, _) => "Nothing on the iPhone was changed.",
+            (Stage::Recovery, _) => "iOS was not touched yet. If the iPhone shows a cable and a computer, press Exit recovery to start it normally.",
+            (Stage::Installing, Choice::Update) => "The data may still be there. Leave the iPhone plugged in. If it shows a cable and a computer, press Exit recovery first. If it then starts normally, try Keep data again. Erase everything also repairs it, but deletes all data on it, so use that last.",
+            (Stage::Installing, Choice::Erase) => "The iPhone needs another restore before it can be used. Leave it plugged in. If it shows a cable and a computer, choose Erase everything and press Start Flash again, which deletes everything on it. If the screen stays black, use the DFU steps below.",
         }
     }
 }
@@ -624,7 +654,7 @@ pub fn worker() {
         let _ = writeln!(out, "{v}").and_then(|_| out.flush());
     };
     let Some(_held) = home().ok().and_then(|h| hold(&h, job.ecid)) else {
-        say(json!({ "end": "failed", "stage": Stage::Untouched, "text": "This iPhone is already being restored.", "next": Stage::Untouched.next() }));
+        say(json!({ "end": "failed", "stage": Stage::Untouched, "text": "This iPhone is already being restored.", "next": Stage::Untouched.next(job.choice) }));
         return;
     };
     stay_awake();
@@ -636,8 +666,8 @@ pub fn worker() {
     match result {
         Ok(()) => say(json!({ "end": "done", "stage": stage, "text": format!("iOS {} is installed.", job.release.version) })),
         Err(why) => {
-            let (mut next, mut recovered) = (stage.next(), false);
-            if stage == Stage::Recovery && runtime.block_on(leave_recovery(&Real, job.ecid)).is_ok() {
+            let (mut next, mut recovered) = (stage.next(job.choice), false);
+            if stage == Stage::Recovery && runtime.block_on(leave_recovery(&Real, job.ecid, Duration::from_secs(60))).is_ok() {
                 next = "iOS was not touched, and the iPhone is starting normally again.";
                 recovered = true;
             }
@@ -732,6 +762,24 @@ impl Reach for Real {
     ) -> Pin<Box<dyn Future<Output = Result<Vec<u8>, String>> + Send + 'a>> {
         Box::pin(ask_apple(ask))
     }
+}
+
+/// Time for a short question to the phone
+const SHORT: Duration = Duration::from_secs(30);
+/// Time to send it one part of the installer
+const SENDING: Duration = Duration::from_secs(5 * 60);
+
+/// Every talk with the phone ends some day, also with a phone that stays silent.
+/// Otherwise its worker would keep all other iPhones waiting.
+async fn within<T, E>(limit: Duration, work: impl Future<Output = Result<T, E>>, said: impl Fn(E) -> String) -> Result<T, String> {
+    match tokio::time::timeout(limit, work).await {
+        Ok(done) => done.map_err(said),
+        Err(_) => Err("The iPhone stopped answering.".into()),
+    }
+}
+
+fn same(why: String) -> String {
+    why
 }
 
 type Archive = ipsw::Ipsw<BufReader<tokio::fs::File>>;
@@ -971,7 +1019,7 @@ async fn restore(
     let mut ticket = None;
     if let (Some(udid), Some(trust)) = (&job.udid, &job.trust) {
         let mut phone = apple::open_trusted(udid, trust).await?;
-        phone.must_be(job.ecid, &job.model).await?;
+        within(SHORT, phone.must_be(job.ecid, &job.model), same).await?;
         ask.ap_nonce = nonce(&mut phone.lockdown, "ApNonce").await;
         ask.sep_nonce = nonce(&mut phone.lockdown, "SEPNonce").await;
         let first = reach.ticket(&ask).await?;
@@ -980,10 +1028,10 @@ async fn restore(
         }
         ticket = Some(first);
         // Switching modes and unlocking can take a while, so look once more
-        phone.must_be(job.ecid, &job.model).await?;
+        within(SHORT, phone.must_be(job.ecid, &job.model), same).await?;
         step(say, Stage::Recovery, "Switching the iPhone to recovery mode", None);
         *stage = Stage::Recovery;
-        phone.lockdown.enter_recovery().await.map_err(plain)?;
+        within(SHORT, phone.lockdown.enter_recovery(), plain).await?;
     } else {
         *stage = Stage::Recovery;
         step(say, *stage, "Connecting to the iPhone in recovery mode", None);
@@ -1098,8 +1146,18 @@ fn describe(event: RestoreProgressEvent, last: &str) -> Option<(String, Option<u
 }
 
 async fn nonce(lockdown: &mut LockdownClient, key: &str) -> Option<Vec<u8>> {
-    let value = lockdown.get_value(Some(key), None).await.ok()?;
+    let value = tokio::time::timeout(SHORT, lockdown.get_value(Some(key), None)).await.ok()?.ok()?;
     value.as_data().map(<[u8]>::to_vec)
+}
+
+/// Older iPhones do not know the question, which means no. Any other trouble is
+/// not an answer, and the data is too important for a guess.
+fn needs_passcode(answer: Result<plist::Value, IdeviceError>) -> Result<bool, String> {
+    match answer {
+        Ok(plist::Value::Boolean(yes)) => Ok(yes),
+        Err(IdeviceError::UnknownErrorType(why)) if why.contains("MissingValue") => Ok(false),
+        _ => Err("The iPhone did not say if it needs its passcode to keep the data, so the update was not started. Unlock it and try again.".into()),
+    }
 }
 
 /// Before an update, newer iPhones have to agree that their data can still be
@@ -1112,21 +1170,20 @@ async fn keep_data(
     say: Say<'_>,
     stage: Stage,
 ) -> Result<(), String> {
-    let needed = phone.lockdown.get_value(Some("HasSiDP"), None).await.ok().and_then(|v| v.as_boolean());
-    if needed != Some(true) {
+    if !needs_passcode(within(SHORT, async { Ok::<_, String>(phone.lockdown.get_value(Some("HasSiDP"), None).await) }, same).await?)? {
         return Ok(());
     }
     step(say, stage, "Enter the passcode on the iPhone if it asks", None);
     let failed = |e: IdeviceError| format!("The iPhone did not agree to keep its data, so the update was not started. ({e})");
     let request = img4::build_preboard_manifest(identity, job.board, job.chip).map_err(failed)?;
     let service = PreboardServiceClient::service_name().to_string();
-    let mut preboard = PreboardServiceClient::new(phone.service(&service).await?);
+    let mut preboard = PreboardServiceClient::new(within(SHORT, phone.service(&service), same).await?);
     let answer = tokio::time::timeout(Duration::from_secs(180), preboard.create_stashbag(&request))
         .await
         .map_err(|_| "No passcode was entered on the iPhone, so the update was not started.".to_string())?;
     if let StashbagOutcome::CommitRequired = answer.map_err(failed)? {
-        let mut preboard = PreboardServiceClient::new(phone.service(&service).await?);
-        preboard.commit_stashbag(ticket).await.map_err(failed)?;
+        let mut preboard = PreboardServiceClient::new(within(SHORT, phone.service(&service), same).await?);
+        within(Duration::from_secs(180), preboard.commit_stashbag(ticket), failed).await?;
     }
     Ok(())
 }
@@ -1180,7 +1237,8 @@ async fn send(
 ) -> Result<(), String> {
     let part = archive.read_component(identity, name).await.map_err(plain)?;
     let signed = img4::stitch_component(&part, ticket, img4::restore_fourcc_override(name), &[]).map_err(plain)?;
-    phone.send_buffer(&signed).await.map_err(plain)
+    // A phone in DFU mode that refuses the part would be asked about it forever
+    within(SENDING, phone.send_buffer(&signed), plain).await
 }
 
 /// Sends the small system that installs iOS and starts it. It runs from the
@@ -1230,12 +1288,14 @@ async fn boot_installer(
 /// needs it, so a failure here is not the end.
 async fn trust_channel(ports: Arc<Ports>) {
     for _ in 0..4 {
-        if let Ok(link) = ports.open(FDR_CTRL_PORT).await {
-            let mut channel = FdrClient::new(link);
-            if let Ok(port) = channel.ctrl_handshake().await {
-                tokio::spawn(run_fdr_listener(channel, ports, port));
-                return;
-            }
+        let open = async {
+            let mut channel = FdrClient::new(ports.open(FDR_CTRL_PORT).await?);
+            let port = channel.ctrl_handshake().await?;
+            Ok::<_, IdeviceError>((channel, port))
+        };
+        if let Ok(Ok((channel, port))) = tokio::time::timeout(Duration::from_secs(10), open).await {
+            tokio::spawn(run_fdr_listener(channel, ports, port));
+            return;
         }
         tokio::time::sleep(Duration::from_secs(1)).await;
     }
@@ -1243,8 +1303,8 @@ async fn trust_channel(ports: Arc<Ports>) {
 
 // ---------------------------------------------------------------- leaving recovery
 
-async fn leave_recovery(reach: &impl Reach, ecid: u64) -> Result<(), String> {
-    let link = reach.usb(ecid, Duration::from_secs(10)).await.map_err(plain)?;
+async fn leave_recovery(reach: &impl Reach, ecid: u64, wait: Duration) -> Result<(), String> {
+    let link = reach.usb(ecid, wait).await.map_err(plain)?;
     let mut phone = RecoveryDevice::new(link).await.map_err(plain)?;
     if !phone.mode().is_recovery() {
         return Err("The iPhone is in DFU mode. Hold its buttons to restart it.".into());
@@ -1267,7 +1327,7 @@ pub fn exit_recovery(id: &str) -> Result<(), String> {
             .enable_all()
             .build()
             .map_err(|e| e.to_string())?
-            .block_on(leave_recovery(&Real, phone.ecid)),
+            .block_on(leave_recovery(&Real, phone.ecid, Duration::from_secs(10))),
         None => Err("This iPhone is not in recovery mode any more.".into()),
     }
 }

@@ -114,6 +114,35 @@ fn only_the_picked_phones_are_flashed_and_all_or_none() {
 }
 
 #[test]
+fn phones_that_look_the_same_are_not_guessed_at() {
+    let dfu = |n| Target { mode: Mode::Dfu, ecid: ECID + n, serial: None, udid: None, battery: None, find_my: None, ..phone() };
+    let (a, b) = (dfu(30), dfu(31));
+    let erase = |found: &[Target], ids: &[String]| pick(found, ids, Choice::Erase, true);
+    assert!(erase(&[a.clone(), b.clone()], &[a.id()]).unwrap_err().contains("look the same"));
+    // Both, or the only one, cannot be mixed up
+    assert!(erase(&[a.clone(), b.clone()], &[a.id(), b.id()]).is_ok());
+    assert!(erase(&[a.clone(), phone()], &[a.id()]).is_ok());
+}
+
+#[test]
+fn keep_data_never_guesses_and_never_starts_with_an_erase() {
+    assert_eq!(needs_passcode(Ok(true.into())), Ok(true));
+    assert_eq!(needs_passcode(Ok(false.into())), Ok(false));
+    assert_eq!(needs_passcode(Err(IdeviceError::UnknownErrorType("MissingValue".into()))), Ok(false));
+    assert!(needs_passcode(Err(IdeviceError::NoEstablishedConnection)).is_err());
+    assert!(needs_passcode(Ok("yes".into())).is_err());
+    let advice = Stage::Installing.next(Choice::Update);
+    assert!(advice.find("Exit recovery").unwrap() < advice.find("Erase everything").unwrap());
+}
+
+#[test]
+fn a_silent_phone_does_not_hold_up_the_others() {
+    let silent = within(Duration::from_millis(50), std::future::pending::<Result<(), String>>(), same);
+    let done = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap().block_on(silent);
+    assert!(done.unwrap_err().contains("stopped answering"));
+}
+
+#[test]
 fn one_phone_is_never_restored_twice_at_the_same_time() {
     let folder = std::env::temp_dir().join(format!("sbr-hold-{}", std::process::id()));
     let first = hold(&folder, ECID).unwrap();
@@ -661,7 +690,7 @@ fn trouble_before_installing_leaves_the_phone_able_to_start() {
         .enable_all()
         .build()
         .unwrap()
-        .block_on(leave_recovery(&reach, ECID))
+        .block_on(leave_recovery(&reach, ECID, Duration::from_secs(10)))
         .unwrap();
     assert_eq!(reach.told()[before..], ["setenv auto-boot true", "saveenv", "reboot"]);
 
@@ -681,7 +710,7 @@ fn trouble_while_installing_says_another_restore_is_needed() {
         let (result, stage, _) = run(&job(name, Choice::Erase), &Fake::new(&[0x1281, 0x1281], port));
         assert!(result.is_err(), "{name}");
         assert_eq!(stage, Stage::Installing);
-        assert!(stage.next().contains("another restore"));
+        assert!(stage.next(Choice::Erase).contains("another restore"));
     }
 }
 

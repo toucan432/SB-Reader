@@ -2045,10 +2045,10 @@ fn check_for_updates(app: AppHandle, state: State<'_, AppState>, repo_override: 
 
 #[tauri::command]
 fn install_update(app: AppHandle, state: State<'_, AppState>) {
-    if restore::busy().is_some() {
-        emit_ui(&app, "onUpdateInstall", vec![json!({ "ok": false, "error": "An iPhone is being restored. Update SB-Reader after that." })]);
+    let Some(updating) = restore::AppUpdate::begin() else {
+        emit_ui(&app, "onUpdateInstall", vec![json!({ "ok": false, "error": "An iPhone is being restored, or an update is already running. Try again after that." })]);
         return;
-    }
+    };
     let info_opt = state.inner.lock().unwrap().latest_update.clone();
     let Some(info) = info_opt else {
         emit_ui(&app, "onUpdateInstall", vec![json!({ "ok": false, "error": "Check for updates first." })]);
@@ -2066,6 +2066,7 @@ fn install_update(app: AppHandle, state: State<'_, AppState>) {
     let adb_stop = Arc::clone(&state.adb_stop);
     let qr_stop = Arc::clone(&state.qr_stop);
     std::thread::spawn(move || {
+        let _updating = updating;
         match updater::download_and_launch_installer(&info.download_url, &info.asset_name, &info.sha256) {
             Ok(_) => {
                 emit_ui(&app, "onUpdateInstall", vec![json!({ "ok": true, "launching": true })]);

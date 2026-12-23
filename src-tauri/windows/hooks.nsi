@@ -1,4 +1,34 @@
+; An iPhone being restored must not be cut off: the app, its workers and this
+; setup file all go by the same program name. The workers keep this file open.
+!macro SBR_STOP_IF_RESTORING
+  Push $0
+  Push $1
+  StrCpy $1 0
+  ${DoWhile} $1 < 5
+    StrCpy $0 ""
+    ${IfNot} ${FileExists} "$LOCALAPPDATA\SB-Reader\restore.lock"
+      ${ExitDo}
+    ${EndIf}
+    ClearErrors
+    FileOpen $0 "$LOCALAPPDATA\SB-Reader\restore.lock" a
+    ${IfNot} ${Errors}
+      FileClose $0
+      ${ExitDo}
+    ${EndIf}
+    Sleep 300
+    IntOp $1 $1 + 1
+  ${Loop}
+  ${If} $1 = 5
+    MessageBox MB_OK|MB_ICONEXCLAMATION "SB-Reader is restoring an iPhone. Wait until it is done, then run this again." /SD IDOK
+    SetErrorLevel 1
+    Quit
+  ${EndIf}
+  Pop $1
+  Pop $0
+!macroend
+
 !macro NSIS_HOOK_PREINSTALL
+  !insertmacro SBR_STOP_IF_RESTORING
   ; Gracefully stop any running SB-Reader instance and bundled ADB daemon before upgrade
   nsExec::ExecToLog 'taskkill /IM sb-reader.exe /F'
   ${If} ${FileExists} "$INSTDIR\platform-tools\adb.exe"
@@ -36,6 +66,7 @@
 !macroend
 
 !macro NSIS_HOOK_PREUNINSTALL
+  !insertmacro SBR_STOP_IF_RESTORING
   ; Gracefully stop SB-Reader and bundled ADB daemon before uninstall
   nsExec::ExecToLog 'taskkill /IM sb-reader.exe /F'
   ${If} ${FileExists} "$INSTDIR\platform-tools\adb.exe"
