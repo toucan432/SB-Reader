@@ -760,6 +760,7 @@
   #rsRuns { display: flex; flex-direction: column; gap: 9px; }
   #rsRuns:empty { display: none; }
   #rsWarn { margin: 0; }
+  .link-btn { background: none; border: 0; padding: 0; font: inherit; color: var(--blue); text-decoration: underline; cursor: pointer; }
   .phone-pic { display: block; width: 62px; height: 84px; flex-shrink: 0; filter: drop-shadow(0 3px 5px rgba(0,0,0,.35)); }
   .hero-pic:empty { display: none; }
   .hero-pic .phone-pic { width: 46px; height: 62px; }
@@ -1975,10 +1976,11 @@
             <button id="rsDfuBtn" class="btn" onclick="rsDfu()">Start the timer</button>
           </span>
         </div>
-        <div class="seg-group">
-          <button id="rsDfuNewBtn" class="seg-btn active" aria-pressed="true" onclick="rsDfuKind('New')">iPhone 8 and newer</button>
-          <button id="rsDfu7Btn" class="seg-btn" aria-pressed="false" onclick="rsDfuKind('7')">iPhone 7</button>
-          <button id="rsDfuHomeBtn" class="seg-btn" aria-pressed="false" onclick="rsDfuKind('Home')">iPhone 6, 6s and first SE</button>
+        <div class="rs-note"><span id="rsDfuWho"></span> <button id="rsDfuOther" class="link-btn" onclick="rsShow('rsDfuKinds', true); this.style.display='none'">Different iPhone?</button></div>
+        <div id="rsDfuKinds" class="seg-group" style="display:none">
+          <button id="rsDfuNewBtn" class="seg-btn active" aria-pressed="true" onclick="rsDfuKind('New', true)">iPhone 8 and newer</button>
+          <button id="rsDfu7Btn" class="seg-btn" aria-pressed="false" onclick="rsDfuKind('7', true)">iPhone 7</button>
+          <button id="rsDfuHomeBtn" class="seg-btn" aria-pressed="false" onclick="rsDfuKind('Home', true)">iPhone 6, 6s and first SE</button>
         </div>
         <div class="rs-note">Plug the iPhone in first. The screen has to stay black at the end. If a logo shows up, start again.</div>
         <div id="rsDfuNew">
@@ -3104,6 +3106,7 @@
   function rsDraw(title, text) {
     const any = rsPhones.length > 0;
     rsEl("rsPhones").innerHTML = rsPhones.map(rsRow).join("");
+    rsDfuGuess();
     rsShow("rsPhoneCard", any && !rsBusy);
     rsShow("rsFlashCard", !rsBusy && rsPhones.some(p => !p.error));
     rsShow("rsEmpty", !any && !rsBusy);
@@ -3319,13 +3322,35 @@
 
   function rsDead() {
     rsDfuOpen = true;
+    rsDfuChosen = false;
+    rsShow("rsDfuKinds", false);
+    rsEl("rsDfuOther").style.display = "";
+    rsDfuGuess();
     rsShow("rsDfuCard", true);
     rsEl("rsDfuCard").scrollIntoView({ block: "end" });
   }
 
   // Older iPhones have other buttons for DFU mode
-  let rsDfuFor = "New";
-  function rsDfuKind(kind) {
+  let rsDfuFor = "New", rsDfuChosen = false;
+  // The steps follow the iPhone that is plugged in, or the last one seen here: an
+  // iPhone that does not start cannot tell its model
+  function rsDfuGuess() {
+    const seen = rsPhones.map(p => p.name).filter(n => /^iPhone /.test(n || ""));
+    try {
+      if (seen.length) localStorage.setItem("lastIphone", seen[0]);
+      if (!seen.length) seen.push(localStorage.getItem("lastIphone") || "");
+    } catch {}
+    if (rsDfuChosen || rsDfuTimer) return;
+    const name = seen[0] || "";
+    rsDfuKind(/^iPhone 7/.test(name) ? "7" : /^iPhone (6|SE \(1st)/.test(name) ? "Home" : "New");
+    rsEl("rsDfuWho").textContent = name ? `Steps for the ${name}.` : "Steps for the iPhone 8 and newer.";
+  }
+
+  function rsDfuKind(kind, chosen) {
+    if (chosen) {
+      rsDfuChosen = true;
+      rsEl("rsDfuWho").textContent = "";
+    }
     if (rsDfuTimer) rsDfu();
     rsNote("rsDfuNote", "");
     rsDfuFor = kind;
