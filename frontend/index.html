@@ -1723,7 +1723,7 @@
           </div>
         </div>
         <div class="ring">
-          <svg viewBox="0 0 120 120" aria-hidden="true"><circle class="ring-bg" cx="60" cy="60" r="52"/><circle id="ringFill" class="ring-fill" cx="60" cy="60" r="52" pathLength="100"/></svg>
+          <svg viewBox="0 0 120 120" aria-hidden="true"><circle class="ring-bg" cx="60" cy="60" r="52"/><circle id="ringFill" class="ring-fill none" cx="60" cy="60" r="52" pathLength="100"/></svg>
           <div id="healthBig" class="health-num">-</div>
           <div id="gradePill" class="grade-pill">Battery Health</div>
         </div>
@@ -3826,6 +3826,7 @@
     chip("chipBackup", real ? d.last_backup : "");
   }
   document.getElementById("rsEmptyPic").innerHTML = phonePic("iPhone 13");
+  drawHero({});
 
   function escHtml(s) {
     return String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
