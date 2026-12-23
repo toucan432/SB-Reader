@@ -1,229 +1,653 @@
 // Pictures of phones: own drawings, no photos.
-// phonePic(name) returns the SVG text for a phone, for example "iPhone 13" or "Galaxy S24 Ultra".
+// phonePic(name, look) returns the SVG text for a phone, for example "iPhone 13" or "Galaxy S24 Ultra".
+// look.color is a name from PHONE_COLORS. look.os, for example "iOS 18.1" or "Android 15", picks the
+// background on the screen: every system version has its own, so an old one can be told from a new one.
+// Everything is drawn in real millimetres, from the measurements of each phone.
 
-// A front and back view of each model: own drawings, no photos. Every row is
-// [which names, camera, front, back colours, corner, size]. First match wins.
-const PHONE_LOOKS = [
-  [/iPhone (5|SE \(1)/, "one", "home", "#e8c9c2 #a98a84", 7, .84],
-  [/iPhone 6s? Plus/, "one", "home", "#d9dce1 #8f959e", 9, 1],
-  [/iPhone 6/, "one", "home", "#e3d3bb #a8967a", 9, .93],
-  [/iPhone 7 Plus/, "two", "home", "#3a3d43 #131518", 9, 1],
-  [/iPhone 7/, "one", "home", "#3a3d43 #131518", 9, .93],
-  [/iPhone 8 Plus/, "two", "home", "#f0e2d6 #c0a693", 9, 1],
-  [/iPhone 8/, "one", "home", "#f0e2d6 #c0a693", 9, .93],
-  [/iPhone SE/, "one", "home", "#c5313b #6e131b", 9, .93],
-  [/iPhone XR/, "xr", "notch", "#ff7d63 #c4452f", 9, .97],
-  [/iPhone XS/, "x", "notch", "#eed3b4 #a98662", 9, .95],
-  [/iPhone X/, "x", "notch", "#eceef1 #a3a9b2", 9, .95],
-  [/iPhone 11 Pro/, "pro", "notch", "#66786e #2f3b35", 9, .95],
-  [/iPhone 11/, "sq2", "notch", "#d5c9ea #9384b5", 9, .97],
-  [/iPhone 12 Pro/, "pro", "notch", "#4c6e86 #213a4c", 8, .97],
-  [/iPhone 12 mini/, "sq2", "notch", "#bfe3cd #7ba68c", 8, .86],
-  [/iPhone 12/, "sq2", "notch", "#2f5f94 #12304f", 8, .96],
-  [/iPhone 13 Pro/, "pro", "notch", "#b3cbdd #6c8ba4", 8, .97],
-  [/iPhone 13 mini/, "diag", "notch", "#f6d8d6 #c79f9e", 8, .86],
-  [/iPhone 13/, "diag", "notch", "#46525f #1b232c", 8, .96],
-  [/iPhone 14 Pro/, "pro", "island", "#6e6480 #372f45", 8, .97],
-  [/iPhone 14/, "diag", "notch", "#a9c3dc #6484a3", 8, .96],
-  [/iPhone 15 Pro/, "pro", "island", "#b9b2a7 #756e64", 9, .97],
-  [/iPhone 15/, "diag", "island", "#f5d5d8 #c99ea3", 9, .96],
-  [/iPhone 16e/, "xr", "notch", "#f1f2f4 #b3b8bf", 9, .96],
-  [/iPhone 16 Pro/, "pro", "island", "#d3b8a0 #8b6f58", 9, .98],
-  [/iPhone 16/, "pill2", "island", "#8398ee #4356ad", 9, .96],
-  [/iPhone 17 Pro/, "plateau", "island", "#f08a4b #b1501c", 9, .98],
-  [/iPhone 17/, "pill2", "island", "#cbbfe6 #8a7bb0", 9, .97],
-  [/iPhone Air/, "air", "island", "#cfe3f1 #8fafc6", 9, .98],
-  [/iPhone/, "diag", "island", "#5d6b80 #2a3342", 9, .96],
+// Plain color names, as the program reads them from the phone
+const PHONE_COLORS = {
+  Black: "#26282c", Gray: "#7b7f86", White: "#f1f1ee", Silver: "#d3d6da", Blue: "#4a7fc0", "Light blue": "#b5d3ea",
+  Navy: "#2b3a5c", Green: "#5f8a73", "Light green": "#c3dfc9", Olive: "#7f8566", Lavender: "#cdbfe3", Violet: "#7a659f",
+  Pink: "#f0c6cf", Red: "#b8202f", Burgundy: "#5e1f2f", Gold: "#ecd3b0", "Rose gold": "#e6c3bb", Orange: "#ee7c35",
+  Yellow: "#f1d975", Cream: "#efe7d5", Bronze: "#b98a72", Titanium: "#b3ada3", Coral: "#ff7a64",
+};
 
-  [/S7/, "s7", "oval", "#3b3f47 #121418", 7, .95],
-  [/S8/, "s8", "tall", "#8b8799 #46434f", 7, .97],
-  [/S9\+/, "s9p", "tall", "#a48dc4 #594779", 7, 1],
-  [/S9/, "s9", "tall", "#a48dc4 #594779", 7, .95],
-  [/S10e/, "s10e", "holeR", "#f6d76d #bd9420", 7, .92],
-  [/S10\+|S10 5G/, "s10", "pillR", "#e9eef3 #a3afc0", 7, 1],
-  [/S10/, "s10", "holeR", "#7fc7b4 #2b7567", 7, .95],
-  [/S20 FE/, "s20", "hole", "#c7b3dd #8a73a6", 7, .98],
-  [/S20 Ultra/, "u20", "hole", "#7d838b #3b4046", 7, 1],
-  [/S20\+/, "s20p", "hole", "#6a7480 #2f363f", 7, .99],
-  [/S20/, "s20", "hole", "#a9cbe4 #6287a6", 7, .95],
-  [/S21 Ultra/, "contourU", "hole", "#4a4d53 #1b1d21", 7, 1],
-  [/S21 FE/, "contour", "hole", "#c5cbb7 #858d74", 7, .97],
-  [/S21/, "contour", "hole", "#a798c6 #6a5a8c", 7, .96, "#d8ad8b"],
-  [/S22 Ultra/, "ultra", "hole", "#7c3644 #3d141d", 2.5, 1],
-  [/S22/, "contour", "hole", "#4f6a5d #22362d", 7, .95],
-  [/S23 Ultra/, "ultra", "hole", "#5a6b5e #28342b", 2.5, 1],
-  [/S23 FE/, "tri", "hole", "#bfe0d1 #7fa594", 7, .97],
-  [/S23/, "tri", "hole", "#dfcfe4 #a28fa9", 7, .95],
-  [/S24 Ultra/, "ultra", "hole", "#b6b1a9 #6f6a63", 2.5, 1],
-  [/S24 FE/, "tri", "hole", "#a9cfe6 #6791ab", 7, .98],
-  [/S24/, "tri", "hole", "#f2d680 #b8953a", 7, .95],
-  [/S25 Ultra/, "ultra", "hole", "#b4c3d3 #6d7f92", 5, 1],
-  [/S25 Edge/, "pill2", "hole", "#c6d9e8 #859db1", 7, .98],
-  [/S25 FE/, "tri", "hole", "#4b5f86 #1f2c47", 7, .98],
-  [/S25/, "tri", "hole", "#bcd6ea #7a9cb8", 7, .96],
-  [/S\d\d Ultra/, "ultra", "hole", "#8b93a5 #434a5a", 5, 1],
-  [/Note ?8/, "n8", "tall", "#2f3f63 #111a30", 4, 1],
-  [/Note ?9/, "n9", "tall", "#35538f #142546", 4, 1],
-  [/Note ?10/, "n10", "hole", "#dfe4f2 #a59fd0", 3.5, .98],
-  [/Note ?20 Ultra/, "u20", "hole", "#c9a08d #84604f", 2.5, 1],
-  [/Note ?20/, "s20", "hole", "#a9c0b2 #687f71", 5, .98],
+// Every row: which names, width, height, corner, camera, front, back finish, frame, color, first system,
+// and for phones that open like a book the width when open. First match wins.
+//   front:  kind of front, border at the sides, border at the bottom
+//   finish: gloss and curve are shiny glass, frost is matte glass, shine is glossy plastic, matte is matte plastic,
+//           lines is glossy plastic with fine stripes, prism has facets, aura shifts color, metal, unibody, hide is vegan leather
+//   system: i is iOS, a is Android on a Galaxy, p is Android on a Pixel or a Motorola, o is Android on a OnePlus
+const PHONE_ROWS = [
+  ["iPhone SE \\(1", 58.6, 123.8, 8.5, "one5", "home 4.35 17.6", "metal", "alu", "#e2c4bd", "i9"],
+  ["iPhone 5", 58.6, 123.8, 8.5, "one5", "home 4.35 17.6", "metal", "alu", "#a9abb0", "i7"],
+  ["iPhone 6s Plus", 77.9, 158.2, 11, "one", "home 4.7 18.3", "metal", "alu", "#c9cbd0", "i9"],
+  ["iPhone 6s", 67.1, 138.3, 10, "one", "home 4.3 17.2", "metal", "alu", "#e6c3bb", "i9"],
+  ["iPhone 6 Plus", 77.8, 158.1, 11, "one", "home 4.7 18.3", "metal", "alu", "#a9abb0", "i8"],
+  ["iPhone 6", 67, 138.1, 10, "one", "home 4.3 17.1", "metal", "alu", "#e4d0b4", "i8"],
+  ["iPhone 7 Plus", 77.9, 158.2, 11, "two", "home 4.7 18.3", "metal", "alu", "#2b2c30", "i10"],
+  ["iPhone 7", 67.1, 138.3, 10, "one", "home 4.3 17.2", "metal", "alu", "#2b2c30", "i10"],
+  ["iPhone 8 Plus", 78.1, 158.4, 11, "two", "home 4.7 18.3", "gloss", "alu", "#f0dccd", "i11"],
+  ["iPhone 8", 67.3, 138.4, 10, "one", "home 4.3 17.2", "gloss", "alu", "#f0dccd", "i11"],
+  ["iPhone SE \\(3", 67.3, 138.4, 10, "one", "home 4.3 17.2", "gloss", "alu", "#232a31", "i15"],
+  ["iPhone SE", 67.3, 138.4, 10, "one", "home 4.3 17.2", "gloss", "alu", "#bf0013", "i13"],
+  ["iPhone XR", 75.7, 150.9, 11.5, "xr", "notch 5.4", "gloss", "alu", "#ff6e5a", "i12"],
+  ["iPhone XS Max", 77.4, 157.5, 11, "x", "notch 4.1", "gloss", "steel", "#f4d3b4", "i12"],
+  ["iPhone XS", 70.9, 143.6, 11, "x", "notch 4.1", "gloss", "steel", "#f4d3b4", "i12"],
+  ["iPhone X", 70.9, 143.6, 11, "x", "notch 4.1", "gloss", "steel", "#e4e4e2", "i11"],
+  ["iPhone 11 Pro Max", 77.8, 158, 11, "pro11", "notch 4.1", "frost", "steel", "#56625a", "i13"],
+  ["iPhone 11 Pro", 71.4, 144, 11, "pro11", "notch 4.1", "frost", "steel", "#56625a", "i13"],
+  ["iPhone 11", 75.7, 150.9, 11.5, "sq2", "notch 5.4", "gloss", "alu", "#d1cdda", "i13"],
+  ["iPhone 12 Pro Max", 78.1, 160.8, 11, "pro12", "notch 3.4", "frost", "steel", "#2e4755", "i14"],
+  ["iPhone 12 Pro", 71.5, 146.7, 11, "pro12", "notch 3.4", "frost", "steel", "#2e4755", "i14"],
+  ["iPhone 12 mini", 64.2, 131.5, 10.5, "sq2", "notch 3.4", "gloss", "alu", "#d8efd5", "i14"],
+  ["iPhone 12", 71.5, 146.7, 11, "sq2", "notch 3.4", "gloss", "alu", "#b7afe6", "i14"],
+  ["iPhone 13 Pro Max", 78.1, 160.8, 11, "pro13", "notch 3.4", "frost", "steel", "#a7c1d9", "i15"],
+  ["iPhone 13 Pro", 71.5, 146.7, 11, "pro13", "notch 3.4", "frost", "steel", "#a7c1d9", "i15"],
+  ["iPhone 13 mini", 64.2, 131.5, 10.5, "diag", "notch 3.4", "gloss", "alu", "#faddd7", "i15"],
+  ["iPhone 13", 71.5, 146.7, 11, "diag", "notch 3.4", "gloss", "alu", "#276787", "i15"],
+  ["iPhone 14 Pro Max", 77.6, 160.7, 11.5, "pro14", "island 2.5", "frost", "steel", "#594f63", "i16"],
+  ["iPhone 14 Pro", 71.5, 147.5, 11.5, "pro14", "island 2.5", "frost", "steel", "#594f63", "i16"],
+  ["iPhone 14 Plus", 78.1, 160.8, 11, "diag", "notch 3.4", "gloss", "alu", "#f9e479", "i16"],
+  ["iPhone 14", 71.5, 146.7, 11, "diag", "notch 3.4", "gloss", "alu", "#a0b4c7", "i16"],
+  ["iPhone 15 Pro Max", 76.7, 159.9, 12.5, "pro14", "island 2", "frost", "ti", "#bab4a9", "i17"],
+  ["iPhone 15 Pro", 70.6, 146.6, 12.5, "pro14", "island 2", "frost", "ti", "#bab4a9", "i17"],
+  ["iPhone 15 Plus", 77.8, 160.9, 12.5, "diag", "island 2.7", "frost", "alu", "#cfd9c9", "i17"],
+  ["iPhone 15", 71.6, 147.6, 12.5, "diag", "island 2.7", "frost", "alu", "#ebd0d2", "i17"],
+  ["iPhone 16e", 71.5, 146.7, 11, "xr", "notch 3.6", "frost", "alu", "#fafafa", "i18"],
+  ["iPhone 16 Pro Max", 77.6, 163, 13.5, "pro14", "island 1.5", "frost", "ti", "#bfa48f", "i18"],
+  ["iPhone 16 Pro", 71.5, 149.6, 13.5, "pro14", "island 1.5", "frost", "ti", "#bfa48f", "i18"],
+  ["iPhone 16 Plus", 77.8, 160.9, 12.5, "pill16", "island 2.7", "frost", "alu", "#b0d4d2", "i18"],
+  ["iPhone 16", 71.6, 147.6, 12.5, "pill16", "island 2.7", "frost", "alu", "#9aadf6", "i18"],
+  ["iPhone 17e", 71.5, 146.7, 11, "xr", "notch 3.6", "frost", "alu", "#fce7e6", "i26"],
+  ["iPhone 17 Pro Max", 78, 163.4, 13.5, "plateau", "island 1.5", "unibody", "alu", "#f77e2d", "i26"],
+  ["iPhone 17 Pro", 71.9, 150, 13.5, "plateau", "island 1.5", "unibody", "alu", "#f77e2d", "i26"],
+  ["iPhone 17", 71.5, 149.6, 13.5, "pill16", "island 1.6", "frost", "alu", "#dfceea", "i26"],
+  ["iPhone Air", 74.7, 156.2, 13.5, "air", "island 1.6", "frost", "steel", "#d3e9f7", "i26"],
+  ["iPhone 18 Pro Max", 78, 163.4, 13.5, "plateau", "islet 1.5", "unibody", "alu", "#5a2230", "i27"],
+  ["iPhone 18 Pro", 71.9, 150, 13.5, "plateau", "islet 1.5", "unibody", "alu", "#cfe0f2", "i27"],
+  ["iPhone Duo", 84.1, 117.8, 11, "duo", "book 3.4", "frost", "ti", "#f4f3f0", "i27", 164.6],
+  ["iPhone", 71.6, 147.6, 12.5, "diag", "island 2.7", "frost", "alu", "#6c7889", "i18"],
 
-  [/Z Fold ?2/, "s20", "foldR", "#c59d86 #7f5c48", 6, 1],
-  [/Z Fold ?7/, "pill3", "foldR", "#51689a #222f52", 5, 1],
-  [/Z Fold/, "pill3", "fold", "#8d9890 #465049", 6, 1],
-  [/Z Flip ?[34]/, "flip3", "hole", "#c5b3dc #8571a4", 7, 1],
-  [/Z Flip ?[5-9]/, "flip5", "hole", "#bfe0d2 #7da593", 7, 1],
-  [/Z Flip/, "flip", "hole", "#9a72b8 #4b2c66", 7, 1],
+  ["S7 edge", 72.6, 150.9, 9.5, "s7", "oval 1.9 14.6", "curve", "alu", "#cbb58f", "a6"],
+  ["S7", 69.6, 142.4, 9.5, "s7", "oval 3.1 15", "curve", "alu", "#2a2d33", "a6"],
+  ["S8\\+", 73.4, 159.5, 9.5, "s8", "tall 1.3 7", "curve", "alu", "#5f86ab", "a7"],
+  ["S8", 68.1, 148.9, 9.5, "s8", "tall 1.3 7", "curve", "alu", "#85829a", "a7"],
+  ["S9\\+", 73.8, 158.1, 9.5, "s9p", "tall 1.3 6.5", "curve", "alu", "#3f7fb5", "a8"],
+  ["S9", 68.7, 147.7, 9.5, "s9", "tall 1.3 6.5", "curve", "alu", "#8f7fb8", "a8"],
+  ["S10e", 69.9, 142.2, 9.5, "s10e", "holeR 2.9 4.6", "gloss", "alu", "#f0d048", "a9"],
+  ["S10\\+", 74.1, 157.6, 6.8, "s10", "pillR 1.2 4", "curve", "alu", "#eef1f3", "a9"],
+  ["S10 5G", 77.1, 162.6, 6.8, "s10", "pillR 1.2 4", "curve", "alu", "#b9c2cf", "a9"],
+  ["S10", 70.4, 149.9, 6.8, "s10", "holeR 1.2 4", "curve", "alu", "#26282c", "a9"],
+  ["S20 FE", 74.5, 159.8, 8.5, "s20fe", "hole 2.9 3.8", "matte", "alu", "#c9b8dc", "a10"],
+  ["S20 Ultra", 76, 166.9, 8.5, "u20", "hole 1.7 3", "curve", "alu", "#6d7178", "a10"],
+  ["S20\\+", 73.7, 161.9, 8.5, "s20p", "hole 1.6 3", "curve", "alu", "#2f3238", "a10"],
+  ["S20", 69.1, 151.7, 8.5, "s20", "hole 1.6 3", "curve", "alu", "#a9cbe4", "a10"],
+  ["S21 Ultra", 75.6, 165.1, 8.5, "contourU", "hole 1.7 2.7", "frost", "alu", "#2b2c30", "a11"],
+  ["S21 FE", 74.5, 155.7, 8.5, "contour", "hole 2.4 3.2", "matte", "alu", "#c9d3bd", "a12"],
+  ["S21\\+", 75.6, 161.5, 8.5, "contour", "hole 2.1 2.9", "frost", "alu", "#8f7fae", "a11", 0, "#d9ae8c"],
+  ["S21", 71.2, 151.7, 8.5, "contour", "hole 2.1 2.9", "matte", "alu", "#9a8bb8", "a11", 0, "#d9ae8c"],
+  ["S22 Ultra", 77.9, 163.3, 2.6, "ultra", "hole 1.6 2.4", "curve", "steel", "#5e2331", "a12"],
+  ["S22\\+", 75.8, 157.4, 9, "contour", "hole 2.1 2.6", "gloss", "alu", "#e7c4b8", "a12"],
+  ["S22", 70.6, 146, 9, "contour", "hole 2.1 2.6", "gloss", "alu", "#3f5348", "a12"],
+  ["S23 Ultra", 78.1, 163.4, 2.6, "ultra", "hole 1.6 2.4", "frost", "steel", "#4d5a50", "a13"],
+  ["S23 FE", 76.5, 158, 9.5, "tri", "hole 3.2 4.4", "gloss", "alu", "#cde6d8", "a13"],
+  ["S23\\+", 76.2, 157.8, 9.5, "tri", "hole 2 2.5", "gloss", "alu", "#f1eadb", "a13"],
+  ["S23", 70.9, 146.3, 9.5, "tri", "hole 2 2.5", "gloss", "alu", "#ddcfe4", "a13"],
+  ["S24 Ultra", 79, 162.3, 2.8, "ultra", "hole 1.5 1.7", "frost", "ti", "#b1aca4", "a14"],
+  ["S24 FE", 77.3, 162, 11, "tri", "hole 2.8 3.4", "gloss", "alu", "#b9d6ea", "a14"],
+  ["S24\\+", 75.9, 158.5, 11.5, "tri", "hole 1.7 1.8", "frost", "alu", "#4a4d58", "a14"],
+  ["S24", 70.6, 147, 11.5, "tri", "hole 1.7 1.8", "frost", "alu", "#f0d993", "a14"],
+  ["S25 Ultra", 77.6, 162.8, 6.5, "ultra", "hole 1.4 1.5", "frost", "ti", "#a9b7c6", "a15"],
+  ["S25 Edge", 75.6, 158.2, 11.5, "edge2", "hole 1.7 1.8", "frost", "ti", "#cddbe6", "a15"],
+  ["S25 FE", 76.6, 161.3, 11.5, "tri", "hole 2.2 2.6", "gloss", "alu", "#2f3f63", "a16"],
+  ["S25\\+", 75.8, 158.4, 11.5, "tri", "hole 1.7 1.8", "frost", "alu", "#d4ecdf", "a15"],
+  ["S25", 70.5, 146.9, 11.5, "tri", "hole 1.7 1.8", "frost", "alu", "#c1dbee", "a15"],
+  ["S26 Ultra", 78.1, 163.6, 9.5, "ultraPill", "hole 1.4 1.5", "frost", "alu", "#686883", "a16"],
+  ["S26 FE", 76.9, 161.6, 11.5, "pill3", "hole 2.2 2.6", "gloss", "alu", "#bdcfce", "a17"],
+  ["S26\\+", 75.8, 158.4, 11.5, "pill3", "hole 1.6 1.7", "frost", "alu", "#e9d2c5", "a16"],
+  ["S26", 71.7, 149.6, 11.5, "pill3", "hole 1.6 1.7", "frost", "alu", "#b2cbd9", "a16"],
 
-  [/A0[0-9]/, "duo", "drop", "#7f9cb6 #41586e", 7, .98],
-  [/A(13|14|23)/, "tri", "drop", "#a9cbe0 #5f86a0", 7, .98],
-  [/A(15|16)/, "tri", "drop", "#8ea8d6 #4b6394", 7, .98],
-  [/A25/, "tri", "drop", "#d9e36f #98a22f", 7, .98],
-  [/A26/, "pill3", "drop", "#bfe0cf #7ba58f", 7, .98],
-  [/A32/, "tri", "drop", "#c9b9e6 #8371a8", 7, .98],
-  [/A33/, "quad", "drop", "#f3c3a8 #bd8464", 7, .98],
-  [/A34/, "tri", "drop", "#d3e07a #93a135", 7, .98],
-  [/A[57]1/, "quadL", "hole", "#dfe6f2 #97a6c4", 7, .98],
-  [/A[57][23]/, "quad", "hole", "#a8c8ea #6a8db5", 7, .98],
-  [/A[35]6/, "pill3", "hole", "#c9b6de #8a769f", 7, .98],
-  [/A[35]5/, "tri", "hole", "#a7bfe0 #6780a5", 7, .98],
-  [/A54/, "tri", "hole", "#d9e6a2 #9aaa58", 7, .98],
+  ["Note ?8", 74.8, 162.5, 4.5, "n8", "tall 1.3 7", "curve", "alu", "#2a3a5e", "a7"],
+  ["Note ?9", 76.4, 161.9, 4.5, "n9", "tall 1.3 6.5", "curve", "alu", "#34508c", "a8"],
+  ["Note ?10\\+", 77.2, 162.3, 3, "n10p", "hole 1.2 2.6", "aura", "steel", "#cfd8e6", "a9"],
+  ["Note ?10", 71.8, 151, 3, "n10", "hole 1.2 2.6", "aura", "steel", "#cfd8e6", "a9"],
+  ["Note ?20 Ultra", 77.2, 164.8, 2.6, "n20u", "hole 1.5 2.4", "frost", "steel", "#c69c87", "a10"],
+  ["Note ?20", 75.2, 161.6, 7, "n20", "hole 2.3 3", "matte", "alu", "#b3c9ba", "a10"],
 
-  [/Pixel (9|1\d) Pro Fold/, "p9f", "foldR", "#e6e4da #a4a196", 6, 1],
-  [/Pixel Fold/, "p7", "fold", "#4a4d50 #1d1f21", 6, 1],
-  [/Pixel 10a|Pixel 9a/, "p9a", "hole", "#b9b7e6 #7674ad", 9, .95],
-  [/Pixel 10 Pro/, "p9", "hole", "#a9bfa6 #6a8067", 9, .98],
-  [/Pixel 10/, "p9", "hole", "#6d86d8 #37489a", 9, .96],
-  [/Pixel 9 Pro/, "p9", "hole", "#e9c9c6 #ab8582", 9, .98],
-  [/Pixel 9/, "p9", "hole", "#f07fa0 #b0446a", 9, .96],
-  [/Pixel 8 Pro/, "p7p", "hole", "#a3cdee #5f8db3", 8, 1],
-  [/Pixel 8a/, "p7", "hole", "#b4d99b #74995c", 9, .94],
-  [/Pixel 8/, "p7", "hole", "#eccbc4 #b18c84", 8, .94],
-  [/Pixel 7 Pro/, "p7p", "hole", "#a9aa93 #686a53", 7, 1],
-  [/Pixel 7a/, "p7", "hole", "#bcd9ee #7c9cb4", 7, .94],
-  [/Pixel 7/, "p7", "hole", "#e4e393 #a9a74f", 7, .96],
-  [/Pixel 6 Pro/, "p6p", "hole", "#efd9a6 #bfa05c", 6, 1],
-  [/Pixel 6a/, "p6", "hole", "#c3cfc3 #86958a", 6, .93],
-  [/Pixel 6/, "p6", "hole", "#f2a38c #ba6450", 6, .97],
-  [/Pixel (5|4a \(5G)/, "p5", "holeL", "#b9c9ba #76897a", 8, .93],
-  [/Pixel 4a/, "p4a", "holeL", "#3c4046 #15171a", 7, .9],
-  [/Pixel 4/, "p5", "top", "#f39a78 #b9603f", 7, .95],
-  [/Pixel/, "xr", "top", "#eceef0 #a4aab1", 7, .94],
-  [/Galaxy/, "tri", "hole", "#8fa3bd #475972", 7, .97],
-];
-// These cameras sit in the middle or across the back, so the back goes in front
-const PHONE_TURNED = /^(s7|s8|s9p?|s10e?|n[89]|p[679]p?|plateau|air|flip[35]?)$/;
+  ["Z Fold ?2", 68, 159.2, 7, "fold2", "bookR 3.6", "frost", "alu", "#c9a18a", "a10", 128.2],
+  ["Z Fold ?3", 67.1, 158.2, 7, "fold3", "book 3.6", "frost", "alu", "#4d584f", "a11", 128.1],
+  ["Z Fold ?4", 67.1, 155.1, 7, "fold3", "book 3.4", "frost", "alu", "#a9aea6", "a12", 130.1],
+  ["Z Fold ?5", 67.1, 154.9, 7, "fold3", "book 3.3", "frost", "alu", "#b9cfe2", "a13", 129.9],
+  ["Z Fold ?6", 68.1, 153.5, 4, "fold6", "book 3.1", "frost", "alu", "#2e3850", "a14", 132.6],
+  ["Z Fold ?7", 72.8, 158.4, 4, "fold6", "bookR 2.4", "frost", "alu", "#3c5b8a", "a16", 143.2],
+  ["Z Fold ?8 Ultra", 72.8, 158.4, 4, "fold6", "bookR 2.4", "frost", "alu", "#544b5b", "a17", 143.2],
+  ["Z Fold ?8", 81.9, 123.9, 5, "fold8", "bookR 2.6", "frost", "alu", "#abc5c1", "a17", 161.4],
+  ["Z TriFold", 75, 159.2, 4, "fold6", "bookR 2.6", "matte", "alu", "#26282c", "a16", 160],
+  ["Z Flip ?3", 72.2, 166, 8.5, "flip3", "hole 2.7 2.7", "frost", "alu", "#cbbbe0", "a11"],
+  ["Z Flip ?4", 71.9, 165.2, 8.5, "flip3", "hole 2.4 2.4", "frost", "alu", "#b3a5d0", "a12"],
+  ["Z Flip ?5", 71.9, 165.1, 8.5, "flip5", "hole 2.2 2.2", "gloss", "alu", "#cfe6da", "a13"],
+  ["Z Flip ?6", 71.9, 165.1, 9, "flip5", "hole 2.2 2.2", "frost", "alu", "#c4d6ea", "a14"],
+  ["Z Flip ?7", 75.2, 166.7, 9.5, "flip7", "hole 1.6 1.6", "frost", "alu", "#3a5287", "a16"],
+  ["Z Flip ?8", 75.4, 166.9, 9.5, "flip7", "hole 1.6 1.6", "frost", "alu", "#efc2e1", "a17"],
+  ["Z Flip", 73.6, 167.3, 8.5, "flip", "hole 2.7 2.7", "gloss", "alu", "#6c4a94", "a10"],
 
-const phoneLens = (x, y, r) => `<circle cx="${x}" cy="${y}" r="${r}" fill="#0b0e14" stroke="#aab1bd" stroke-width=".7"/><circle cx="${x}" cy="${y}" r="${r * .62}" fill="url(#ppLens)"/>`;
-const phoneFlash = (x, y) => `<circle cx="${x}" cy="${y}" r="1.3" fill="#fff3cf"/>`;
-const phoneBox = (x, y, w, h, r, fill = "#fff", see = .16) => `<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="${r}" fill="${fill}" fill-opacity="${see}" stroke="#fff" stroke-opacity=".28" stroke-width=".5"/>`;
+  ["A05", 78.2, 168.8, 9, "duo2", "drop 2.6 6.5", "lines", "pl", "#c5d8cf", "a13"],
+  ["A06", 77.3, 167.3, 9, "duo2", "drop 2.6 6.5", "lines", "pl", "#57708f", "a14"],
+  ["A07", 77.4, 167.4, 9, "pillA2", "drop 2.6 6", "matte", "pl", "#b8bce6", "a15"],
+  ["A13 5G", 76.5, 164.5, 9, "tri", "drop 2.6 6.5", "matte", "pl", "#26282c", "a11"],
+  ["A13", 76.5, 165.1, 9, "quad0", "dropU 2.6 5.5", "shine", "pl", "#b5d3ea", "a12"],
+  ["A14", 78, 167.7, 9, "tri", "drop 2.6 6.5", "lines", "pl", "#5a2b35", "a13"],
+  ["A15", 76.8, 160.1, 9, "tri", "dropU 2.6 5.5", "shine", "pl", "#2f3850", "a14"],
+  ["A16", 77.9, 164.4, 9, "triSlab", "dropU 2.4 5", "shine", "pl", "#bcd9c9", "a14"],
+  ["A17", 77.9, 164.4, 9, "pillA", "dropU 2.4 5", "matte", "pl", "#304561", "a15"],
+  ["A23", 76.9, 165.4, 9, "quad", "drop 2.6 6", "shine", "pl", "#b9cfe6", "a12"],
+  ["A25", 76.5, 161, 9, "tri", "dropU 2.4 5", "shine", "pl", "#e6e39a", "a14"],
+  ["A26", 77.5, 164, 9.5, "pillA", "dropU 2.4 4.6", "gloss", "pl", "#bfe0d8", "a15"],
+  ["A27", 77.7, 164.2, 9.5, "pillA", "hole 2.4 4.2", "gloss", "pl", "#ffc3cb", "a16"],
+  ["A32", 76.1, 164.2, 9, "tri32", "drop 2.6 6", "shine", "pl", "#cdbfe3", "a11"],
+  ["A33", 74, 159.7, 9, "quad", "dropU 2.4 4.6", "matte", "pl", "#f3c9b0", "a12"],
+  ["A34", 78.1, 161.3, 9, "tri", "dropU 2.4 4.4", "shine", "pl", "#e4ea9b", "a13"],
+  ["A35", 78, 161.7, 9.5, "tri", "hole 2.4 3.8", "gloss", "pl", "#2f3b57", "a14"],
+  ["A36", 78.2, 162.9, 9.5, "pillA", "hole 2.4 3.6", "gloss", "pl", "#cfc1e6", "a15"],
+  ["A37", 78.2, 162.9, 9.5, "pillA", "hole 2.4 3.6", "gloss", "pl", "#c4bad8", "a16"],
+  ["A51", 73.6, 158.5, 8.5, "quadL", "hole 1.9 4", "prism", "pl", "#5b8fd0", "a10"],
+  ["A71", 76, 163.6, 8.5, "quadL", "hole 1.9 4", "prism", "pl", "#d3d6da", "a10"],
+  ["A52", 75.1, 159.9, 9, "quad", "hole 2.2 4", "matte", "pl", "#c2b5e2", "a11"],
+  ["A72", 77.4, 165, 9, "quad", "hole 2.2 4", "matte", "pl", "#a9c9ec", "a11"],
+  ["A53", 74.8, 159.6, 9, "quad", "hole 2.2 4", "matte", "pl", "#aecbe8", "a12"],
+  ["A73", 76.1, 163.7, 9, "quad", "hole 2.2 3.6", "matte", "pl", "#dfe6e6", "a12"],
+  ["A54", 76.7, 158.2, 9, "tri", "hole 2.7 4.2", "gloss", "pl", "#e0eab5", "a13"],
+  ["A55", 77.4, 161.1, 9.5, "tri", "hole 2.4 3.8", "gloss", "alu", "#c5dbea", "a14"],
+  ["A56", 77.5, 162.2, 9.5, "pillA", "hole 2.2 3.2", "gloss", "alu", "#9eada4", "a15"],
+  ["A57", 76.8, 161.5, 9.5, "pillA", "hole 1.9 2.6", "gloss", "alu", "#afc7d3", "a16"],
 
-function phoneCamera(kind, tone) {
-  const L = phoneLens, F = phoneFlash, B = phoneBox, dark = (x, y, w, h, r) => B(x, y, w, h, r, "#0a0c11", 1);
-  const three = (x, r = 3.9, y = 12.5, step = 11) => L(x, y, r) + L(x, y + step, r) + L(x, y + 2 * step, r);
-  const metal = `<rect x="1.5" y="16.5" width="49" height="13" fill="#d5d9df" fill-opacity=".75"/>`;
+  ["Pixel 9 Pro Fold", 77.1, 155.2, 9, "p9f", "bookR 3.6", "frost", "alu", "#ebe6df", "p14", 150.2],
+  ["Pixel 10 Pro Fold", 76.3, 155.2, 9, "p9f", "bookR 3.6", "frost", "alu", "#a3a9b8", "p16", 150.4],
+  ["Pixel 11 Pro Fold", 76, 155.2, 9, "p11f", "bookR 3.6", "frost", "alu", "#8c9178", "p17", 150.4],
+  ["Pixel Fold", 79.5, 139.7, 9, "pf", "book 5.5", "frost", "alu", "#ebe6df", "p13", 158.7],
+  ["Pixel 11 Pro XL", 76.6, 162.8, 14, "p11", "hole 1.9", "frost", "steel", "#8a8d72", "p17"],
+  ["Pixel 11 Pro", 72, 152.8, 14, "p11", "hole 1.9", "frost", "steel", "#d98b78", "p17"],
+  ["Pixel 11", 72, 152.8, 14, "p11", "hole 2.4", "gloss", "alu", "#a81c58", "p17"],
+  ["Pixel 10a", 73, 153.9, 14, "p10a", "hole 3.6", "matte", "alu", "#7d92cf", "p16"],
+  ["Pixel 10 Pro XL", 76.6, 162.8, 14, "p9pro", "hole 1.9", "frost", "steel", "#a3a9b8", "p16"],
+  ["Pixel 10 Pro", 72, 152.8, 14, "p9pro", "hole 1.9", "frost", "steel", "#dcebd3", "p16"],
+  ["Pixel 10", 72, 152.8, 14, "p10", "hole 2.4", "gloss", "alu", "#4c62a8", "p16"],
+  ["Pixel 9a", 73.3, 154.7, 14, "p9a", "hole 3.8", "matte", "alu", "#a4a9cc", "p15"],
+  ["Pixel 9 Pro XL", 76.6, 162.8, 14, "p9pro", "hole 1.9", "frost", "steel", "#949997", "p14"],
+  ["Pixel 9 Pro", 72, 152.8, 14, "p9pro", "hole 1.9", "frost", "steel", "#f4ddec", "p14"],
+  ["Pixel 9", 72, 152.8, 14, "p9", "hole 2.4", "gloss", "alu", "#df8c9d", "p14"],
+  ["Pixel 8 Pro", 76.5, 162.6, 11.5, "p8p", "hole 2.4", "frost", "steel", "#93bbdf", "p14"],
+  ["Pixel 8a", 72.7, 152.1, 12, "p8", "hole 4.2", "matte", "alu", "#b4dabd", "p14"],
+  ["Pixel 8", 70.8, 150.5, 11.5, "p8", "hole 2.7", "gloss", "alu", "#f1ddd2", "p14"],
+  ["Pixel 7 Pro", 76.6, 162.9, 7.5, "p7p", "hole 1.8 3", "gloss", "steel", "#898c8a", "p13"],
+  ["Pixel 7a", 72.9, 152, 9, "p7", "hole 4 5", "gloss", "alu", "#dceffb", "p13"],
+  ["Pixel 7", 73.2, 155.6, 8, "p7", "hole 3.1 4", "gloss", "alu", "#dfe3c4", "p13"],
+  ["Pixel 6 Pro", 75.9, 163.9, 6.5, "p6p", "hole 1.7 3", "gloss", "steel", "#f5ecc8", "p12"],
+  ["Pixel 6a", 71.8, 152.2, 8, "p6", "hole 3.7 4.6", "gloss", "alu", "#b9c6bb", "p12"],
+  ["Pixel 6", 74.8, 158.6, 7.5, "p6", "hole 3 3.8", "gloss", "alu", "#fde4d2", "p12"],
+  ["Pixel 5a", 73.7, 154.9, 9.5, "p5", "holeL 3.6 4.6", "matte", "pl", "#3a4040", "p11"],
+  ["Pixel 5", 70.4, 144.7, 10.5, "p5", "holeL 3.2", "matte", "pl", "#b5c4b8", "p11"],
+  ["Pixel 4a \\(5G", 74, 153.9, 9.5, "p5", "holeL 3.6 4.6", "matte", "pl", "#26282c", "p11"],
+  ["Pixel 4a", 69.4, 144, 9.5, "p4a", "holeL 3.6 4.6", "matte", "pl", "#26282c", "p10"],
+  ["Pixel 4", 69, 147, 9.5, "p5", "tall 3 5", "frost", "alu", "#f1f1ee", "p10"],
+  ["Pixel", 72, 152.8, 14, "p10", "hole 2.4", "gloss", "alu", "#7b8794", "p15"],
+
+  ["razr\\+|razr (plus|ultra|60 ultra|50 ultra)", 74, 171.4, 10, "razrBig", "hole 2 2.4", "hide", "alu", "#3c4a6b", "p15"],
+  ["razr", 74, 171.3, 10, "razr", "hole 2.4 3", "hide", "alu", "#e98f6f", "p15"],
+  ["[Ee]dge", 73, 159.6, 9, "moto4", "hole 1.6 2.4", "hide", "alu", "#3a4660", "p14"],
+  ["[Mm]oto ?g.*[Ss]tylus", 74.8, 162.4, 9.5, "moto4", "hole 2 3.4", "hide", "pl", "#c98b62", "p14"],
+  ["[Mm]oto ?g.*[Pp]ower", 76.9, 167, 9.5, "moto4", "hole 2.4 4.6", "hide", "pl", "#6d7fa8", "p14"],
+  ["[Mm]oto ?g.*[Pp]lay", 75, 163.8, 9.5, "moto2", "hole 2.6 5.5", "matte", "pl", "#2f3f63", "p13"],
+  ["[Mm]oto", 75.5, 166, 9.5, "moto2", "hole 2.4 5", "matte", "pl", "#a9c0b2", "p15"],
+  ["OnePlus 8T", 74.1, 160.7, 9, "op8t", "holeL 2.2 3.4", "frost", "alu", "#7fb8ae", "o11"],
+  ["OnePlus 8", 72.9, 160.2, 9, "op8", "holeL 1.6 3", "frost", "alu", "#5c9f92", "o10"],
+  ["OnePlus 9", 73.9, 161.5, 9, "op9", "holeL 1.9 3", "gloss", "alu", "#b9a9d3", "o11"],
+  ["OnePlus 10", 73.9, 163, 9, "op10", "holeL 1.6 2.8", "frost", "alu", "#3f5b50", "o12"],
+  ["OnePlus 11", 74.1, 163.1, 9, "op11", "holeL 1.6 2.6", "gloss", "alu", "#2f4a40", "o13"],
+  ["OnePlus 12", 75.8, 164.3, 9, "op11", "hole 1.6 2.2", "frost", "alu", "#4f7568", "o14"],
+  ["OnePlus 13", 76.5, 162.9, 10, "op13", "hole 1.6 1.9", "hide", "alu", "#2f4368", "o15"],
+  ["OnePlus 15", 76.7, 161.4, 12, "op15", "hole 1.3 1.4", "frost", "alu", "#c9b9a8", "o16"],
+  ["OnePlus Nord", 76, 165.5, 9, "nord", "hole 2.2 4.4", "shine", "pl", "#5b6470", "o13"],
+  ["OnePlus", 75.8, 164.3, 9, "op11", "hole 1.6 2.2", "frost", "alu", "#3f4a55", "o14"],
+  ["", 75, 160, 9.5, "tri", "hole 2.3 3.2", "frost", "alu", "#7f93a6", "p15"],
+].map(([names, ...rest]) => [new RegExp(names, "i"), ...rest]);
+
+// Cameras that reach across the whole back: the back goes in front of the screen
+const PHONE_TURNED = /^(p6p?|p7p?|p8p?|p9|p9pro|p10|p11|plateau|air|flip\d?|razr|razrBig|op8)$/;
+
+// Small drawing helpers. Every number is a millimetre.
+const phMix = (a, b, t) => "#" + [1, 3, 5].map(i => Math.round(parseInt(a.slice(i, i + 2), 16) * (1 - t) + parseInt(b.slice(i, i + 2), 16) * t).toString(16).padStart(2, "0")).join("");
+const phBright = (c) => (parseInt(c.slice(1, 3), 16) * .3 + parseInt(c.slice(3, 5), 16) * .59 + parseInt(c.slice(5, 7), 16) * .11) / 255;
+const phStops = (list) => list.map(([at, color, see]) => `<stop offset="${at}" stop-color="${color}"${see === undefined ? "" : ` stop-opacity="${see}"`}/>`).join("");
+const phLine = (id, x1, y1, x2, y2, ...list) => `<linearGradient id="${id}" x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}">${phStops(list)}</linearGradient>`;
+const phGlow = (id, ...list) => `<radialGradient id="${id}">${phStops(list)}</radialGradient>`;
+const phBox = (x, y, w, h, r, fill, more = "") => `<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="${r}" fill="${fill}" ${more}/>`;
+const phDot = (x, y, r, fill, more = "") => `<circle cx="${x}" cy="${y}" r="${r}" fill="${fill}" ${more}/>`;
+const phOval = (x, y, rx, ry, fill, more = "") => `<ellipse cx="${x}" cy="${y}" rx="${rx}" ry="${ry}" fill="${fill}" ${more}/>`;
+const phTimes = (n, f) => Array.from({ length: n }, (_, i) => f(i)).join("");
+
+// The screen backgrounds, painted on a sheet of 100 by 216: one for each system version.
+// They bring back the look of that time without copying the original pictures.
+const PHONE_WALLS = (() => {
+  const L = phLine, G = phGlow, B = phBox, D = phDot, O = phOval, N = phTimes;
+  const full = (fill) => `<path d="M0 0h100v216H0z" fill="${fill}"/>`;
+  const sheet = (id, defs, art) => `${defs}<symbol id="phw-${id}" viewBox="0 0 100 216" preserveAspectRatio="xMidYMid slice">${art}</symbol>`;
+  const bg = (id, ...list) => L(id, 0, 0, .25, 1, ...list);
+  const curve = (d, color, wide, see) => `<path d="${d}" fill="none" stroke="${color}" stroke-width="${wide}" stroke-opacity="${see}" stroke-linecap="round"/>`;
+  // A closed fan of thin wedges, the way light turns around a folded sheet of paper
+  const fan = (x, y, from, to, colors) => N(90, i => {
+    const a = from + (to - from) * i / 90, b = from + (to - from) * Math.min(90, i + 2.5) / 90, t = i / 89 * (colors.length - 1), k = Math.min(colors.length - 2, Math.floor(t));
+    const p = (v) => `${(x + 260 * Math.cos(v)).toFixed(1)} ${(y + 260 * Math.sin(v)).toFixed(1)}`;
+    return `<path d="M${x} ${y}L${p(a)}L${p(b)}z" fill="${phMix(colors[k], colors[k + 1], t - k)}"/>`;
+  });
+  const silk = (a, b, n, colors, wide = 4) => N(n, i => {
+    const t = i / (n - 1), p = a.map((v, k) => (v + (b[k] - v) * t).toFixed(1)), c = t * (colors.length - 1), k = Math.min(colors.length - 2, Math.floor(c));
+    return `<path d="M${p[0]} ${p[1]}C${p.slice(2, 8).join(" ")}S${p.slice(8, 12).join(" ")}" fill="none" stroke="${phMix(colors[k], colors[k + 1], c - k)}" stroke-width="${wide}"/>`;
+  });
+  // OnePlus: every version has the same two sheets of cloth, in its own colors and direction
+  const cloth = (v, turn, back, one, two) => sheet("o" + v, bg("wo" + v, [0, back[0]], [1, back[1]]), full(`url(#wo${v})`) + `<g transform="rotate(${turn} 50 108)">`
+    + silk([-70, 20, -10, 90, 30, -20, 70, 50, 120, 150, 170, 70], [-70, 150, 0, 200, 25, 70, 60, 118, 110, 210, 170, 170], 84, one, 3) + silk([-70, 190, -10, 230, 30, 110, 75, 152, 120, 200, 170, 140], [-70, 290, 0, 300, 40, 220, 80, 250, 120, 300, 170, 260], 64, two, 3) + "</g>");
+  const hill = (id, d, crest) => `<path d="${d}V216H0z" fill="url(#${id})"/>` + curve(d, crest, .5, .55);
+  return [
+    // iOS 7: soft blur with drifting circles
+    sheet("i7", bg("wi7", [0, "#1fb5c9"], [.5, "#5b7fd6"], [1, "#b04fb0"]), full("url(#wi7)")
+      + [[20, 40, 17], [70, 62, 25], [38, 112, 21], [84, 140, 15], [22, 172, 26], [66, 190, 18]].map(([x, y, r]) => D(x, y, r, "#fff", 'fill-opacity=".13"')).join("")),
+    // iOS 8: a snowy mountain under the stars
+    sheet("i8", bg("wi8", [0, "#070b26"], [.45, "#2b2f72"], [.75, "#8a5a9c"], [1, "#d98f8f"]) + G("wi8g", [0, "#cbb8ff", .55], [1, "#cbb8ff", 0]), full("url(#wi8)")
+      + `<g transform="rotate(-52 50 60)">${O(50, 60, 95, 15, "url(#wi8g)")}${O(40, 58, 60, 7, "url(#wi8g)")}</g>`
+      + N(46, i => D((i * 37.7) % 100, (i * 23.3) % 118, .3 + (i % 4) * .17, "#fff", `fill-opacity="${.5 + (i % 5) * .1}"`))
+      + '<path d="M0 170l20-24 14 14 22-34 20 28 10-9 14 15v56H0z" fill="#3b3c6b"/><path d="M56 126l20 28-9-3-6 7-6-9-8 7-5-3z" fill="#eef0ff" fill-opacity=".85"/><path d="M20 146l14 14-8-1-5 5-9-4z" fill="#eef0ff" fill-opacity=".7"/><path d="M0 192l28-18 30 16 42-20v46H0z" fill="#15183a"/>'),
+    // iOS 9: a colored plume on black
+    sheet("i9", bg("wi9", [0, "#050507"], [1, "#101018"]) + L("wi9s", 0, 1, 1, 0, [0, "#2458d8"], [.35, "#8a3fd0"], [.65, "#f0486e"], [1, "#ffb64a"]), full("url(#wi9)")
+      + N(30, i => curve(`M${46 + i * .3} 216C${20 + i * 1.2} ${170 - i} ${-8 + i * 4.2} ${120 - i * 1.3} ${2 + i * 3.4} ${52 + Math.abs(i - 13) * 2.6}`, "url(#wi9s)", 2.6, .34))),
+    // iOS 10: a breaking wave
+    sheet("i10", bg("wi10", [0, "#d5eef2"], [.35, "#7fc6d6"], [.6, "#1b8fa9"], [1, "#063f5c"]) + L("wi10w", 0, 0, 0, 1, [0, "#e9fbfb"], [.3, "#4fc0cb"], [1, "#0b5f7d"]), full("url(#wi10)")
+      + '<path d="M0 104c22-22 48-34 76-20 13 7 18 20 9 27-7 5-15-1-11-8-14-8-36 10-42 34-3 13 4 25 14 33H0z" fill="url(#wi10w)"/>'
+      + N(9, i => curve(`M${2 + i * 3} ${118 + i * 6}C${22 + i * 2} ${94 + i * 4} ${44 + i} ${84 + i * 3} ${66 - i * 2} ${92 + i * 2}`, "#fff", .9, .34 - i * .025))
+      + '<path d="M0 104c22-22 48-34 76-20 13 7 18 20 9 27 3-10-4-18-14-22-24-9-48 3-71 22z" fill="#fff" fill-opacity=".85"/><path d="M0 170c30-10 60 8 100-6v52H0z" fill="#052f48" fill-opacity=".6"/>'),
+    // iOS 11: broad rainbow stripes
+    sheet("i11", ["#6cc04a", "#f6c12f", "#f08a2c", "#e2403f", "#9b45a8", "#2a94d6"].map((c, i) => L("wi11" + i, 0, 0, 1, 0, [0, phMix(c, "#ffffff", .22)], [1, phMix(c, "#000000", .25)])).join(""), full("#0b0b0d")
+      + `<g transform="rotate(24 50 108)">${N(6, i => B(-60, 28 + i * 27, 230, 27.4, 0, `url(#wi11${i})`))}</g>`),
+    // iOS 12: a marbled planet in the dark
+    sheet("i12", `<clipPath id="wi12c">${D(20, 120, 78, "#000")}</clipPath>` + L("wi12", .2, 0, .8, 1, [0, "#7b63d8"], [.35, "#e7a24a"], [.6, "#c0459a"], [1, "#2b2a8c"]) + `<radialGradient id="wi12d" cx=".35" cy=".45" r=".68">${phStops([[0, "#fff", .12], [.75, "#000", 0], [1, "#05030f", .85]])}</radialGradient>`, full("#030305")
+      + `<g clip-path="url(#wi12c)">${D(20, 120, 78, "url(#wi12)")}${N(16, i => curve(`M-70 ${48 + i * 10}C-20 ${22 + i * 12} 12 ${100 + i * 4} 42 ${66 + i * 9}S96 ${44 + i * 11} 110 ${80 + i * 7}`, ["#f6d27a", "#5a3fc0", "#f09ac8", "#7fd0f0"][i % 4], 1.2 + (i * 7 % 5), .62))}</g>` + D(20, 120, 78, "url(#wi12d)")),
+    // iOS 13: folded sheets of light
+    sheet("i13", bg("wi13", [0, "#140b1f"], [1, "#05060c"]) + [["#f7b267", "#c8324f"], ["#d9415c", "#5b1f6d"], ["#6c4bd0", "#1d2468"], ["#3f8fd8", "#0f2250"]].map((c, i) => L("wi13" + i, 0, 0, 1, .6, [0, c[0]], [1, c[1]])).join(""), full("url(#wi13)")
+      + '<path d="M-10 190C10 120 40 80 120 40v44C64 104 30 140 14 216h-24z" fill="url(#wi130)"/><path d="M8 216C24 146 58 110 120 86v34C74 134 46 164 36 216z" fill="url(#wi131)"/><path d="M32 216c12-46 40-76 88-92v34c-34 10-54 28-62 58z" fill="url(#wi132)"/><path d="M56 216c8-26 28-46 64-56v56z" fill="url(#wi133)"/>'),
+    // iOS 14: big circles laid over each other
+    sheet("i14", bg("wi14", [0, "#2a1470"], [1, "#150a45"]) + L("wi14a", .8, 0, .2, 1, [0, "#9a7cf0"], [1, "#3d1f9c"]) + L("wi14b", 0, 0, .6, 1, [0, "#7a3fd0"], [1, "#ff5fd2"]) + L("wi14c", 0, 0, .7, 1, [0, "#ff9fb0"], [1, "#6a3fd8"]), full("url(#wi14)")
+      + D(46, 112, 88, "url(#wi14a)", 'fill-opacity=".75"') + D(36, 104, 58, "url(#wi14b)") + D(52, 100, 34, "url(#wi14c)")),
+    // iOS 15: slanted beams
+    sheet("i15", bg("wi15", [0, "#15324f"], [1, "#07101c"]) + ["#f3b7c0", "#7fb4dc", "#2f6fa8", "#f7dcc8", "#4b86bd"].map((c, i) => L("wi15" + i, 0, 0, 0, 1, [0, c, .95], [.7, c, .35], [1, c, 0])).join(""), full("url(#wi15)")
+      + `<g transform="rotate(28 50 40)">${[[-34, 26], [-6, 22], [18, 30], [50, 18], [70, 34]].map(([x, w], i) => B(x, -60 + i * 14, w, 230, w / 2, `url(#wi15${i})`)).join("")}</g>`),
+    // iOS 16: glowing drops, one inside the other
+    sheet("i16", G("wi16a", [0, "#ffd9a0"], [.4, "#f07a5a"], [.75, "#7a3f9c"], [1, "#2a1a4c"]) + G("wi16b", [0, "#a9c9ff"], [.5, "#5a6fd8"], [1, "#1a1a48"]), full("#07060c")
+      + N(5, i => O(50, 64, 56 - i * 9, 66 - i * 11, "url(#wi16b)", `fill-opacity="${.28 + i * .14}"`)) + N(5, i => O(50, 168, 60 - i * 10, 62 - i * 11, "url(#wi16a)", `fill-opacity="${.28 + i * .14}"`))),
+    // iOS 17: one wide sweep of silk
+    sheet("i17", bg("wi17", [0, "#f7d9d6"], [.5, "#e79fa6"], [1, "#a8566f"]) + L("wi17a", 0, 0, 1, 1, [0, "#fff3ee"], [.5, "#f0a9ae"], [1, "#8d3f5c"]) + L("wi17b", 1, 0, 0, 1, [0, "#ffe5dc"], [.6, "#d9788a"], [1, "#6d2c4c"]), full("url(#wi17)")
+      + '<path d="M-10 60C40 10 100 34 116 96c10 42-30 84-76 74C6 162-6 122 18 100c18-16 48-8 50 14 1 12-10 20-20 16 6-2 9-8 6-14-6-10-24-8-28 6-6 20 12 36 34 32 28-4 44-34 34-62C82 56 30 44-10 92z" fill="url(#wi17a)"/><path d="M-10 156c30 30 80 34 126-6v70H-10z" fill="url(#wi17b)"/>'),
+    // iOS 18: two bright orbs that meet in the middle
+    sheet("i18", bg("wi18", [0, "#0a2a86"], [.5, "#0b1f66"], [1, "#2a1a78"]) + L("wi18a", 0, 0, 0, 1, [0, "#7cc4ff"], [.45, "#2f7fe8"], [.8, "#0f2f8c"], [1, "#6fc0ff"]) + L("wi18b", 0, 0, 0, 1, [0, "#c9c4ff"], [.25, "#3a35a8"], [.6, "#7a6cf0"], [1, "#d0b8ff"]) + G("wi18g", [0, "#bfe6ff", .95], [1, "#6ab0ff", 0]), full("url(#wi18)")
+      + D(50, 54, 49, "url(#wi18a)") + O(50, 78, 30, 24, "#081a56", 'fill-opacity=".6"') + D(50, 162, 49, "url(#wi18b)") + O(50, 137, 30, 22, "#17114f", 'fill-opacity=".6"') + O(50, 108, 72, 10, "url(#wi18g)")),
+    // iOS 26: thick bent glass
+    sheet("i26", bg("wi26", [0, "#a9cce6"], [.5, "#d9e9f4"], [1, "#eef5fa"]) + L("wi26a", 0, 0, 0, 1, [0, "#f7fcff"], [.5, "#bcd8ec"], [1, "#6f9fc4"]), full("url(#wi26)")
+      + ["M-20 44H72q20 0 20 24t-20 24H26Q6 92 6 116t20 24h54q18 0 18 22v70", "M-20 172h38q18 0 18 20v40"].map(d => curve(d, "#5f92ba", 25, .5) + curve(d, "url(#wi26a)", 23, 1) + curve(d, "#fff", 9, .38)).join("")),
+    // iOS 27: glowing seams between soft panels
+    sheet("i27", bg("wi27", [0, "#4a1f2b"], [.5, "#2b0f18"], [1, "#4a1622"]) + L("wi27p", 0, 0, 0, 1, [0, "#ffb9c4", .3], [.3, "#ffb9c4", 0]), full("url(#wi27)")
+      + N(5, i => `<path d="M${i % 2 ? -10 : 20} ${8 + i * 44}h${i % 2 ? 78 : 92}v44H${i % 2 ? -10 : 20}z" fill="url(#wi27p)"/>`)
+      + ["M56 -4c14 12 14 26 4 38H4Q-6 36-6 56", "M42 40h20v14q0 20 42 20", "M-6 98q0-20 30-20h80", "M-6 122h70q36 0 36-22", "M-6 160q0-22 34-22h30q18 8 12 34H42v14q0 20 40 20h24"].map(d => curve(d, "#ff8fa3", 5, .16) + curve(d, "#ffc9d2", 1.1, .95)).join("")),
+
+    // Android 6 on a Galaxy: pale cut paper
+    sheet("a6", bg("wa6", [0, "#dfe9f2"], [1, "#9fb9d3"]), full("url(#wa6)") + '<path d="M0 0h100L44 92z" fill="#f6f9fc"/><path d="M100 0v118L44 92z" fill="#c3d5e6"/><path d="M0 0v150l44-58z" fill="#b3cade"/><path d="M0 150l44-58 24 124H0z" fill="#8fb0cf"/><path d="M44 92l56 26v98H68z" fill="#d6b98f"/><path d="M100 118v98H68z" fill="#e8d3b0"/>'),
+    // Android 7: the edge of a planet just before sunrise
+    sheet("a7", L("wa7", 0, 0, 0, 1, [0, "#01030a"], [.35, "#07163c"], [.62, "#1a4c9e"], [1, "#1a4c9e"]) + L("wa7r", 0, 0, 1, 0, [0, "#3f86e0", .15], [.45, "#9fd4ff"], [.62, "#fff"], [.78, "#8cc6ff"], [1, "#2f6fc8", .2]), full("url(#wa7)")
+      + N(34, i => D((i * 41.3 + i * i * 3.1) % 100, (i * 17.9) % 112, .16 + (i % 5) * .08, "#fff", `fill-opacity="${.45 + (i % 4) * .16}"`)) + N(14, i => D(58, 316, 187 + i * 3.4, "none", `stroke="#7fb6ff" stroke-width=".35" stroke-opacity="${(.34 - i * .023).toFixed(3)}"`))
+      + D(58, 316, 186, "#02040a", 'stroke="url(#wa7r)" stroke-width="2.6"') + D(58, 316, 184.4, "#02040a", 'stroke="#2a63b8" stroke-width="1.2" stroke-opacity=".6"') + N(9, i => D(58, 316, 182 - i * 2.2, "none", `stroke="#16356f" stroke-width="2.3" stroke-opacity="${(.5 - i * .055).toFixed(3)}"`))),
+    // Android 8: lilac petals in mist
+    sheet("a8", bg("wa8", [0, "#2c2457"], [.5, "#8a6fc0"], [1, "#e9b9cf"]) + L("wa8p", 0, 0, 1, 1, [0, "#f6e3ff", .75], [1, "#7a5fc0", .1]), full("url(#wa8)")
+      + N(7, i => `<path transform="rotate(${-70 + i * 24} 50 170)" d="M50 170C18 128 24 66 50 34c26 32 32 94 0 136z" fill="url(#wa8p)" fill-opacity=".55"/>`)),
+    // Android 9: a colored cloud with a fold of silk
+    sheet("a9", bg("wa9", [0, "#1d2057"], [.42, "#5a5cba"], [.62, "#8d66c4"], [1, "#e58fc0"]) + G("wa9a", [0, "#c93fb4", .85], [1, "#c93fb4", 0]) + G("wa9b", [0, "#ffd3c4", .8], [1, "#ffd3c4", 0]) + G("wa9c", [0, "#6f8fe0", .55], [1, "#6f8fe0", 0]) + L("wa9s", 0, 0, 1, .3, [0, "#fff", 0], [.35, "#ffd9e6", .6], [.65, "#fff", .75], [1, "#ffd9e6", 0]), full("url(#wa9)")
+      + O(26, 58, 58, 32, "url(#wa9c)") + O(74, 132, 44, 38, "url(#wa9a)") + O(17, 150, 38, 26, "url(#wa9b)") + O(58, 200, 70, 34, "url(#wa9b)")
+      + N(15, i => curve(`M-6 ${121 + i * 2.2}C${20 + i * .7} ${104 + i * 3.7} ${37 - i * .4} ${161 - i * 1.3} ${63 + i * .4} ${144 - i * 2.2}S${94 + i * .3} ${112 + i * 3.2} 108 ${127 + i * 1.6}`, "url(#wa9s)", (2.4 - i * .1).toFixed(2), (.5 - i * .025).toFixed(2)))),
+    // Android 10: folds of copper and blue silk
+    sheet("a10", bg("wa10", [0, "#15213f"], [.5, "#2a1a30"], [1, "#0b1330"]), full("url(#wa10)")
+      + silk([-20, 74, 14, 22, 36, 26, 58, 48, 98, 70, 125, 4], [-20, 196, 18, 150, 40, 128, 62, 146, 98, 176, 125, 128], 84, ["#2b1a2c", "#8f5348", "#dba48a", "#f7dcc6", "#a8644f", "#6b3440", "#d79a84", "#3a1c30"], 3)
+      + silk([-20, 206, 20, 168, 40, 150, 64, 164, 98, 188, 125, 146], [-20, 290, 22, 252, 44, 236, 68, 248, 100, 268, 125, 236], 60, ["#0e1c44", "#355f9f", "#a9cbe8", "#4a7bbd", "#16295c", "#0a1230"], 2.8)),
+    // Android 11: a violet haze with a soft round shadow
+    sheet("a11", bg("wa11", [0, "#cbb9e6"], [.5, "#8f78bd"], [1, "#4a3a78"]) + L("wa11a", 0, 0, .4, 1, [0, "#f2e6fb"], [.55, "#a08bc9"], [1, "#4f3f82"]), full("url(#wa11)")
+      + D(88, 22, 38, "url(#wa11a)", 'fill-opacity=".55"') + D(28, 122, 66, "url(#wa11a)") + D(96, 190, 52, "url(#wa11a)", 'fill-opacity=".7"')),
+    // Android 12: a ribbon that turns from teal to red
+    sheet("a12", bg("wa12", [0, "#0b1218"], [1, "#050507"]), full("url(#wa12)")
+      + silk([44, -12, 104, 34, 4, 66, 30, 108, 62, 166, 4, 230], [112, -12, 132, 60, 62, 84, 86, 122, 118, 176, 78, 230], 70, ["#070b10", "#1c5f74", "#7cc4d4", "#bfe3e9", "#2b6f86", "#48203c", "#c9405f", "#f59a95", "#7a1c36", "#08060a"], 2.4)),
+    // Android 13: dim globes stacked in the dark
+    sheet("a13", `<radialGradient id="wa13" cx=".6" cy=".3" r=".75">${phStops([[0, "#fdf6e0"], [.4, "#c9b98a"], [.8, "#5a5138"], [1, "#2b2718"]])}</radialGradient>`, full("#0c0b0a")
+      + D(30, 124, 36, "url(#wa13)", 'fill-opacity=".42"') + D(66, 190, 40, "url(#wa13)", 'fill-opacity=".62"') + D(62, 44, 43, "url(#wa13)") + D(72, 34, 27, "#fff8e4", 'fill-opacity=".32"')),
+    // Android 14: a gray globe with a glowing yellow rim
+    sheet("a14", bg("wa14", [0, "#c9c9c9"], [1, "#77777a"]) + L("wa14a", .1, 0, .7, 1, [0, "#dcdcda"], [.5, "#8f8f8f"], [1, "#58585c"]) + L("wa14r", 0, 0, 1, .5, [0, "#f6f19a"], [.6, "#efe67a", .7], [1, "#efe67a", 0]), full("url(#wa14)")
+      + D(86, -4, 48, "url(#wa14a)") + D(40, 128, 74, "#f3ee8f", 'fill-opacity=".25"') + D(40, 128, 69, "url(#wa14a)", 'stroke="url(#wa14r)" stroke-width="7"')),
+    // Android 15: two bubbles run into one shape
+    sheet("a15", bg("wa15", [0, "#a9ccff"], [.5, "#7fb0fa"], [1, "#cfe4ff"]) + L("wa15a", .2, 0, .8, 1, [0, "#dcebff"], [.45, "#8ab8fb"], [.75, "#6aa2f4"], [1, "#dff0f2"]), full("url(#wa15)")
+      + '<path d="M50 8c24 0 42 19 42 42 0 20-14 28-20 38-5 9 3 16 10 24 8 9 12 20 12 32 0 26-20 46-45 46S4 170 4 144c0-22 15-30 21-40 5-9-2-15-8-23C11 73 8 62 8 50 8 27 26 8 50 8z" fill="url(#wa15a)" stroke="#f3f9ff" stroke-opacity=".75" stroke-width="1.4"/>' + O(38, 36, 22, 16, "#fff", 'fill-opacity=".22"') + O(56, 172, 28, 13, "#fffbe6", 'fill-opacity=".35"')),
+    // Android 16: a sheet folded around one corner
+    sheet("a16", L("wa16", 1, 0, 0, 1, [0, "#23216b"], [.5, "#3d4fae"], [1, "#7fb0d8"]), fan(38, 84, -3.1416, 1.5708, ["#5a6cc0", "#86a9d8", "#a5d8bd", "#8cb6cf", "#5a6cc0", "#3a3f9c", "#23216b"]) + '<path d="M38 84h-60v150h60z" fill="url(#wa16)"/>'),
+    // Android 17: wide loops in pink
+    sheet("a17", bg("wa17", [0, "#f9d3e6"], [.5, "#f3a3c6"], [1, "#e9849a"]) + L("wa17a", 0, 0, 1, 1, [0, "#fff1f8"], [.5, "#d79be6"], [1, "#a566cf"]), full("url(#wa17)")
+      + ["M-16 40C40 12 98 44 82 92S6 128 14 174s74 40 104 6", "M118 60C70 60 30 96 50 138s56 30 72 6"].map(d => curve(d, "#b8588f", 20, .22) + curve(d, "url(#wa17a)", 17, .92) + curve(d, "#fff", 3, .5)).join("")),
+
+    // Android 10 on a Pixel: dunes in moonlight
+    sheet("p10", bg("wp10", [0, "#0a1020"], [.45, "#3d4568"], [.7, "#b98a86"]) + L("wp10m", .2, 0, .8, 1, [0, "#fffaf0"], [1, "#d9c4ae"]) + L("wp10a", 0, 0, .3, 1, [0, "#c99a86"], [.5, "#4a3a50"]) + L("wp10b", 0, 0, .4, 1, [0, "#8f6a70"], [.55, "#241f38"]) + L("wp10c", 0, 0, .3, 1, [0, "#4c4058"], [.6, "#0c0d1c"]), full("url(#wp10)")
+      + D(66, 50, 11, "url(#wp10m)") + hill("wp10a", "M0 122C24 100 40 116 58 108S88 92 100 100", "#ffe0c8") + hill("wp10b", "M0 142C30 150 44 118 70 126S92 142 100 138", "#f0c0ac") + hill("wp10c", "M0 172C20 152 48 176 100 156", "#b99ab0")),
+    // Android 11: ridges fading into morning mist
+    sheet("p11", bg("wp11", [0, "#f4dfc6"], [.4, "#f0b996"], [.6, "#d9a79a"]) + L("wp11s", 0, 0, 0, 1, [0, "#fff3dc"], [1, "#f6b27f"]) + ["#c3a7a2", "#8fa09c", "#5b7f7e", "#2f5358", "#142d35"].map((c, i) => L("wp11" + i, 0, 0, 0, 1, [0, c], [.5, phMix(c, "#f0c4a8", .34 - i * .07)])).join(""), full("url(#wp11)") + D(64, 68, 17, "url(#wp11s)")
+      + hill("wp110", "M0 98L14 88 26 96 44 78 58 92 74 82 100 100", "#ffe9d6") + hill("wp111", "M0 116L18 104 34 118 52 100 70 116 86 106 100 114", "#f4d8c4") + hill("wp112", "M0 142L16 128 30 138 56 118 74 138 100 124", "#c9d2c8") + hill("wp113", "M0 164L24 146 46 164 66 150 100 168", "#8fb0ac") + hill("wp114", "M0 190L30 172 58 188 82 176 100 186", "#4f7a7c")),
+    // Android 12: a flower up close
+    sheet("p12", bg("wp12", [0, "#1c2b22"], [1, "#0c1510"]) + L("wp12a", 0, 0, 0, 1, [0, "#f7e3dc"], [.55, "#e0a394"], [1, "#8a3f3f"]) + L("wp12b", 0, 0, 0, 1, [0, "#fff1ea"], [.5, "#eebcaa"], [1, "#a5524a"]), full("url(#wp12)")
+      + [[14, 96, "a"], [13, 70, "b"], [11, 46, "a"]].map(([n, l, g], k) => N(n, i => `<g transform="rotate(${(i * 360 / n + k * 11).toFixed(1)} 44 116)"><path d="M44 116C${44 - l * .3} ${116 - l * .45} ${44 - l * .2} ${116 - l * .95} 44 ${116 - l}C${44 + l * .2} ${116 - l * .95} ${44 + l * .3} ${116 - l * .45} 44 116z" fill="url(#wp12${g})" stroke="#5a2a2c" stroke-opacity=".4" stroke-width=".5"/><path d="M44 112L44 ${116 - l * .86}M44 112Q${44 - l * .1} ${116 - l * .5} ${44 - l * .07} ${116 - l * .8}M44 112Q${44 + l * .1} ${116 - l * .5} ${44 + l * .07} ${116 - l * .8}" fill="none" stroke="#8a3f3f" stroke-opacity=".28" stroke-width=".5"/></g>`)).join("")
+      + D(44, 116, 13, "#4a2418") + N(70, i => D((44 + Math.sqrt(i) * 1.45 * Math.cos(i * 2.4)).toFixed(1), (116 + Math.sqrt(i) * 1.45 * Math.sin(i * 2.4)).toFixed(1), .75, i % 3 ? "#d9a04a" : "#f5d58a"))),
+    // Android 13: a feather, every hair of it
+    sheet("p13", bg("wp13", [0, "#1b333d"], [1, "#0b161c"]), full("url(#wp13)") + N(92, i => {
+      const t = i / 91, x = 27 + 46 * t + 6 * Math.sin(t * 3), y = 204 - 176 * t, l = 46 * Math.sin(Math.PI * Math.min(1, t * .86 + .1)) + 3, c = phMix(phMix("#3f7384", "#dfe9e4", t), i % 2 ? "#0b161c" : "#ffffff", i % 2 ? .22 : .08), d = phMix(phMix("#a5764f", "#f0dcc0", t), i % 2 ? "#0b161c" : "#ffffff", i % 2 ? .26 : .06);
+      const p = (v) => v.toFixed(1);
+      return curve(`M${p(x)} ${p(y)}Q${p(x - l * .55)} ${p(y - l * .12)} ${p(x - l * .72)} ${p(y - l * .78)}`, c, 1.7, 1) + curve(`M${p(x)} ${p(y)}Q${p(x + l * .5)} ${p(y - l * .1)} ${p(x + l * .66)} ${p(y - l * .74)}`, d, 1.7, 1);
+    }) + curve("M24 216Q42 160 52 118T76 22", "#f6ecd8", 1.2, 1)),
+    // Android 14: a cut stone on dark ground
+    sheet("p14", bg("wp14", [0, "#2c2226"], [1, "#120d10"]) + ["#f4c9bb", "#c9685f", "#8f3a40", "#e79a8b", "#5e2430", "#b5534f", "#f9e2d6"].map((c, i) => L("wp14" + i, i % 2, 0, 1 - i % 2, 1, [0, phMix(c, "#ffffff", .28)], [.5, c], [1, phMix(c, "#1a0a10", .4)])).join(""), full("url(#wp14)") + O(52, 192, 40, 5, "#000", 'fill-opacity=".35"')
+      + [["52 26 30 50 50 62", 6], ["52 26 50 62 76 54", 0], ["52 26 76 54 88 74", 3], ["30 50 14 82 40 96", 1], ["30 50 50 62 40 96", 3], ["50 62 76 54 68 100", 6], ["50 62 40 96 68 100", 0], ["76 54 88 74 68 100", 5], ["14 82 40 96 20 142", 2], ["40 96 20 142 46 150", 5], ["40 96 68 100 46 150", 1], ["68 100 88 74 86 138", 4], ["68 100 86 138 46 150", 3], ["20 142 46 150 50 190", 4], ["46 150 86 138 50 190", 2]].map(([p, i]) => `<path d="M${p}z" fill="url(#wp14${i})" stroke="#fff" stroke-opacity=".34" stroke-width=".35" stroke-linejoin="round"/>`).join("")),
+    // Android 15: rings running over dark water
+    sheet("p15", bg("wp15", [0, "#14264a"], [.5, "#4a5a88"], [1, "#b98a90"]) + L("wp15r", 0, 0, .3, 1, [0, "#f7dcc8", .85], [.3, "#8fa3cf", .3], [.55, "#0a1530", .6], [1, "#ffd9c0", .7]) + L("wp15d", 0, 0, 0, 1, [0, "#fff"], [1, "#d9a58f"]), full("url(#wp15)")
+      + N(15, i => O(54, 124, 8 + i * 7.6, 4.6 + i * 5, "none", `stroke="url(#wp15r)" stroke-width="${(1.3 + i * .16).toFixed(2)}" stroke-opacity="${(1 - i * .05).toFixed(2)}"`)) + O(54, 124, 3.4, 2.3, "url(#wp15d)") + D(54, 108, 2.1, "url(#wp15d)")),
+    // Android 16: ribbons of paper crossing
+    sheet("p16", bg("wp16", [0, "#141c40"], [1, "#0a0f26"]), full("url(#wp16)") + [[-34, "#5f7fd6"], [0, "#9ab4ec"], [34, "#bcd58e"], [68, "#dd9ab2"]].map(([x, c]) => silk([x, -10, x + 44, 46, x - 30, 92, x + 2, 138, x + 34, 186, x + 6, 230], [x + 32, -10, x + 78, 46, x + 6, 92, x + 38, 138, x + 70, 186, x + 42, 230], 24, [phMix(c, "#0a0f26", .75), phMix(c, "#0a0f26", .25), c, phMix(c, "#ffffff", .6), c], 2.3)).join("")),
+    // Android 17: glass beads pressed together
+    sheet("p17", bg("wp17b", [0, "#5a1c40"], [1, "#1e0a1c"]) + `<radialGradient id="wp17" cx=".34" cy=".26" r=".82">${phStops([[0, "#fff", .85], [.16, "#fff", .3], [.5, "#fff", 0], [.82, "#2a0a26", .55], [1, "#ffd9e6", .4]])}</radialGradient>`, full("url(#wp17b)")
+      + [[24, 30, 30, "#c9606f"], [80, 42, 27, "#cf9470"], [50, 92, 28, "#a5386a"], [8, 124, 23, "#c78497"], [90, 126, 25, "#80306e"], [42, 168, 29, "#c99a62"], [92, 190, 27, "#b04462"], [4, 208, 21, "#8c3a7a"]].map(([x, y, r, c]) => O(x + 2, y + 4, r, r, "#000", 'fill-opacity=".3"') + D(x, y, r, c) + D(x, y, r, "url(#wp17)")).join("")),
+
+    // OnePlus
+    cloth(10, 28, ["#1a0c10", "#07060a"], ["#1a0a0e", "#8c1f24", "#e8583a", "#ffc48a", "#b5302c", "#4a1020", "#14080e"], ["#0a0a1c", "#28408c", "#7fb4e6", "#24347a", "#0a0818"]),
+    cloth(11, -24, ["#0d1f24", "#081014"], ["#0c2026", "#1f6a6c", "#8fd0c0", "#eef3dc", "#4a9a92", "#12383e"], ["#13242c", "#c08a5a", "#f3d9ae", "#8a5638", "#1a1418"]),
+    cloth(12, 40, ["#0e1a14", "#050806"], ["#07100c", "#1f4a38", "#6fa386", "#d6e6cf", "#2f6650", "#0b1c14"], ["#070c0a", "#2c5a48", "#94c4a4", "#1c4032", "#050807"]),
+    cloth(13, -38, ["#0c1012", "#040506"], ["#07090a", "#23423c", "#4f8478", "#c4d8cc", "#1c3832", "#080b0b"], ["#060708", "#3a3f44", "#a9b2b4", "#30363a", "#060708"]),
+    cloth(14, 16, ["#e9d3b4", "#a87a55"], ["#c79a6c", "#f3dfc0", "#a87048", "#e2bd90", "#7a4c32", "#cfa278"], ["#1f3f44", "#6fa09c", "#d3e2d3", "#3a6a6c", "#142c32"]),
+    cloth(15, -14, ["#0a1a3c", "#050a18"], ["#0a1738", "#1f56b8", "#8cc6f6", "#f2f7fb", "#3a7cd6", "#0e2458"], ["#160c16", "#c04a2a", "#ffb070", "#7a2a28", "#0c0812"]),
+    cloth(16, 52, ["#d8c9b8", "#8a7668"], ["#a08c7c", "#f0e6da", "#b8a08e", "#e4d4c4", "#75604f", "#c4ae9c"], ["#2c2440", "#8478ac", "#dcd4ea", "#544880", "#1a162c"]),
+  ].join("");
+})();
+
+// What all pictures share, put on the page once
+const PHONE_DEFS = `<svg class="phone-defs" aria-hidden="true" style="position:absolute;width:0;height:0;overflow:hidden"><defs>${PHONE_WALLS}`
+  + phLine("phSteel", 0, 0, 1, 0, [0, "#6d7178"], [.02, "#f4f5f7"], [.06, "#8d929a"], [.5, "#c9ccd1"], [.94, "#8d929a"], [.98, "#f4f5f7"], [1, "#5d6168"])
+  + phLine("phRing", 0, 0, .7, 1, [0, "#a4a8b0"], [.3, "#4c5057"], [.7, "#2a2c31"], [1, "#74787f"])
+  + `<radialGradient id="phLens" cx=".5" cy=".5" r=".55">${phStops([[0, "#1f2023"], [.45, "#121315"], [.8, "#09090b"], [1, "#040405"]])}</radialGradient>`
+  + phGlow("phEye", [0, "#17181c"], [.6, "#0b0c0e"], [1, "#07080a", 0])
+  + phLine("phSheet", 0, 0, .75, 1, [0, "#fff", .2], [.3, "#fff", .08], [.5, "#fff", 0], [.8, "#fff", 0], [1, "#fff", .07])
+  + phLine("phBevel", 0, 0, .7, 1, [0, "#fff", .85], [.35, "#fff", .15], [.65, "#000", .3], [1, "#fff", .4])
+  + phLine("phDome", 0, 0, .7, 1, [0, "#fff", .15], [.4, "#fff", .02], [1, "#000", .12])
+  + phLine("phLip", 0, 0, .55, 1, [0, "#fff", .1], [.55, "#fff", .03], [.85, "#fff", .5], [1, "#fff", .22])
+  + phLine("phSky", 0, 0, .12, 1, [0, "#fff", .2], [.36, "#fff", .05], [.5, "#000", .02], [1, "#000", .2])
+  + `<radialGradient id="phLamp">${phStops([[0, "#fbfaf5"], [.55, "#e6e4dd"], [1, "#b9b8b2"]])}</radialGradient>`
+  + phLine("phGlassy", 0, 0, .5, 1, [0, "#fff", .16], [.5, "#fff", .02], [1, "#fff", 0])
+  + phLine("phFlash", 0, 0, 1, 1, [0, "#efe5c6"], [.5, "#d8c696"], [1, "#b39a63"])
+  + phLine("phRim", 0, 0, 0, 1, [0, "#6a6d74"], [.15, "#1a1b1f"], [.8, "#222428"], [1, "#8b8f96"])
+  + phLine("phEdge", 0, 0, .4, 1, [0, "#fff", .75], [.4, "#fff", .12], [.75, "#000", .12], [1, "#000", .35])
+  + phLine("phRoll", 0, 0, 1, 0, [0, "#000", .5], [.018, "#fff", .5], [.034, "#fff", .26], [.05, "#000", .32], [.08, "#000", .14], [.13, "#000", 0], [.87, "#000", 0], [.93, "#000", .16], [.965, "#fff", .22], [1, "#000", .5])
+  + phLine("phGloss", 0, 0, 1, .3, [0, "#fff", .1], [.1, "#fff", .3], [.24, "#fff", .22], [.4, "#fff", .03], [.7, "#000", 0], [1, "#000", .08])
+  + `<radialGradient id="phFrost" cx=".22" cy=".12" r="1.05">${phStops([[0, "#fff", .36], [.45, "#fff", .08], [.7, "#000", 0], [1, "#000", .16]])}</radialGradient>`
+  + phLine("phShine", 0, 0, 1, 0, [0, "#000", .12], [.04, "#fff", .1], [.1, "#fff", .42], [.17, "#fff", .32], [.24, "#fff", .08], [.6, "#fff", 0], [.88, "#fff", .06], [.94, "#fff", .4], [1, "#000", .12])
+  + phLine("phMetal", 0, 0, 1, 0, [0, "#000", .22], [.12, "#fff", .22], [.38, "#fff", .02], [.62, "#000", .05], [.86, "#fff", .14], [1, "#000", .24])
+  + phLine("phBend", 0, 0, 1, 0, [0, "#000", .55], [.012, "#fff", .4], [.03, "#fff", .08], [.05, "#fff", 0], [.95, "#fff", 0], [.97, "#fff", .06], [.988, "#fff", .32], [1, "#000", .55])
+  + phLine("phAura", 0, 0, 1, 1, [0, "#7fd6f0", .75], [.28, "#cfe6ff", .3], [.5, "#f2b8dc", .7], [.72, "#f6e3a0", .55], [1, "#8fa8f0", .75])
+  + '<pattern id="phBrush" width="6" height=".9" patternUnits="userSpaceOnUse"><path d="M0 .2h6" stroke="#fff" stroke-opacity=".13" stroke-width=".16"/><path d="M0 .62h6" stroke="#000" stroke-opacity=".1" stroke-width=".16"/></pattern>'
+  + (() => {
+    let seed = 7; const any = (n) => (seed = seed * 16807 % 2147483647) % 1000 / 1000 * n;
+    const dust = (n) => phTimes(n, () => `M${any(8.8).toFixed(2)} ${any(8.8).toFixed(2)}h.13v.13h-.13z`);
+    return `<pattern id="phGrain" width="9" height="9" patternUnits="userSpaceOnUse"><path d="${dust(150)}" fill="#000" fill-opacity=".17"/><path d="${dust(150)}" fill="#fff" fill-opacity=".24"/></pattern>`;
+  })()
+  + '<pattern id="phStripe" width="2.4" height="4" patternUnits="userSpaceOnUse"><path d="M.6 0v4" stroke="#fff" stroke-opacity=".34" stroke-width=".5"/><path d="M1.6 0v4" stroke="#000" stroke-opacity=".1" stroke-width=".6"/></pattern>'
+  + '<pattern id="phHide" width="4.6" height="4" patternUnits="userSpaceOnUse"><path d="M0 1q1.1-1.2 2.3 0t2.3 0M-1.1 3q1.1-1.2 2.3 0t2.3 0 2.3 0" fill="none" stroke="#000" stroke-opacity=".2" stroke-width=".42"/><path d="M0 1.5q1.1-1.2 2.3 0t2.3 0M-1.1 3.5q1.1-1.2 2.3 0t2.3 0 2.3 0" fill="none" stroke="#fff" stroke-opacity=".2" stroke-width=".3"/></pattern>'
+  + "</defs></svg>";
+if (typeof document !== "undefined") document.body.insertAdjacentHTML("afterbegin", PHONE_DEFS);
+
+// A lens as it looks in a close-up photo: a thin metal ring, a wide sheet of nearly black glass, and deep inside
+// a small dark lens that hardly shows. Real lenses have no bright colors, only a faint coating and a dull reflection.
+function phLens(x, y, r, ring = "url(#phRing)") {
+  const s = Math.sin(x * 7.3 + y * 3.1), t = Math.cos(x * 2.7 + y * 5.9), coat = s > .35 ? "#3a4152" : s < -.35 ? "#453c48" : "#38454a", ix = x + s * r * .05, iy = y + t * r * .04;
+  return phDot(x + r * .1, y + r * .24, r * 1.1, "#000", 'fill-opacity=".1"') + phDot(x + r * .05, y + r * .13, r * 1.05, "#000", 'fill-opacity=".2"')
+    + phDot(x, y, r, ring) + phDot(x, y, r * .98, "none", `stroke="url(#phBevel)" stroke-width="${(r * .05).toFixed(2)}"`) + phDot(x, y, r * .895, "#0b0b0d", `stroke="#000" stroke-opacity=".55" stroke-width="${(r * .035).toFixed(2)}"`)
+    + phDot(x, y, r * .87, "url(#phLens)") + phDot(ix, iy, r * .4, "#111214", `stroke="#2b2d31" stroke-width="${(r * .03).toFixed(2)}"`) + phDot(ix, iy, r * .27, "#060607", `stroke="#1f2124" stroke-width="${(r * .03).toFixed(2)}"`)
+    + phOval(ix - r * .05, iy + r * .06, r * .15, r * .12, coat, 'fill-opacity=".6"') + phOval(ix - r * .1, iy - r * .09, r * .055, r * .028, "#c9ccd0", `fill-opacity=".5" transform="rotate(${Math.round(-35 + s * 20)} ${ix.toFixed(2)} ${iy.toFixed(2)})"`)
+    + phDot(x, y, r * .87, "url(#phSheet)");
+}
+
+// A lens that sits behind a sheet of dark glass, where little more than a dull glint can be seen
+function phEye(x, y, r) {
+  const s = Math.sin(x * 5.1 + y), t = Math.cos(x * 3.7 + y * 2), coat = s > .2 ? "#2f3a58" : t > 0 ? "#3b3348" : "#2a4056";
+  return phDot(x, y, r, "url(#phEye)") + phDot(x, y, r * .62, "#050507", 'stroke="#24262b" stroke-width=".22"') + phDot(x, y, r * .4, "#0a0b0d", 'stroke="#1b1d21" stroke-width=".16"') + phOval(x + s * r * .07, y - r * .05 + t * r * .05, r * .24, r * .19, coat, 'fill-opacity=".62"')
+    + phOval(x + r * (.08 + t * .06), y - r * (.09 + s * .06), r * .07, r * .045, "#d3d6dc", 'fill-opacity=".7"');
+}
+
+// The flash is milky plastic with a faint warm chip behind it, the sensor a dull dark window
+const phFlash = (x, y, r = 1.7) => phDot(x, y, r * 1.12, "#000", 'fill-opacity=".16"') + phDot(x, y, r, "url(#phLamp)", 'stroke="#8b8b88" stroke-opacity=".6" stroke-width=".18"') + phDot(x, y, r * .62, "none", 'stroke="#a9a69c" stroke-opacity=".5" stroke-width=".16"') + phDot(x, y, r * .3, "#e2d3a6", 'fill-opacity=".75"');
+const phSensor = (x, y, r = 1.7) => phDot(x, y, r, "#1b1f20", 'stroke="#000" stroke-opacity=".45" stroke-width=".2"') + phDot(x, y, r * .8, "url(#phSheet)");
+// The shadow of something that swells out of the back, without a hard line around it
+const phSwell = (x, y, w, h, r) => phTimes(4, i => phBox(x - 1.2 + i * .3, y - .5 + i * .3, w + 2.4 - i * .6, h + 2.3 - i * .6, r + 1.2 - i * .3, "#000", 'fill-opacity=".055"'));
+// A raised part of the back
+const phBump = (x, y, w, h, r, fill, more = "") => phSwell(x, y, w, h, r) + phBox(x, y, w, h, r, fill, more) + phBox(x, y, w, h, r, "url(#phDome)") + phBox(x + .15, y + .15, w - .3, h - .3, r - .15, "none", 'stroke="url(#phBevel)" stroke-opacity=".55" stroke-width=".3"');
+// Stronger color, the way glass looks where it is clear and not frosted
+const phDeep = (c, t) => phMix(c, "#" + [1, 3, 5].map(i => Math.round(parseInt(c.slice(i, i + 2), 16) ** 2 / 255).toString(16).padStart(2, "0")).join(""), t);
+// Camera glass that is one piece with the back. Clear on phones with a frosted back, frosted on phones with a shiny back.
+const phIsle = (x, y, w, h, r, color, clear) => phSwell(x, y, w, h, r) + phBox(x, y, w, h, r, clear ? phDeep(color, .38) : phMix(color, "#ffffff", .1))
+  + phTimes(4, i => phBox(x + .15 + i * .35, y + .15 + i * .35, w - .3 - i * .7, h - .3 - i * .7, r - .15 - i * .35, "none", `stroke="${clear ? phDeep(color, 1) : "#ffffff"}" stroke-opacity="${(clear ? .3 : .16) - i * .035}" stroke-width=".5"`))
+  + (clear ? phBox(x, y, w, h, r, "url(#phDome)") : phBox(x, y, w, h, r, "url(#phFrost)", 'fill-opacity=".6"') + phBox(x, y, w, h, r, "url(#phGrain)", 'fill-opacity=".8"')) + phBox(x + .5, y + .5, w - 1, h - 1, r - .5, "none", 'stroke="url(#phLip)" stroke-width=".45"');
+// A dark sheet of glass that lies flat in the back
+const phPane = (x, y, w, h, r) => phBox(x, y, w, h, r, "url(#phRim)") + phBox(x + .25, y + .25, w - .5, h - .5, r - .25, "#07080b") + phBox(x + .25, y + .25, w - .5, h - .5, r - .25, "url(#phGlassy)");
+
+function phCamera(kind, w, h, color, tone, wall, clear) {
+  const L = phLens, E = phEye, F = phFlash, S = phSensor, dark = phBright(color) < .32, mid = w / 2;
+  const lift = phMix(color, "#ffffff", dark ? .07 : .1), deep = phMix(color, "#000000", .16), own = phMix(color, "#e4e6e8", dark ? .2 : .45), ring = phMix(color, "#e4e6e8", dark ? .12 : .4), pro = phMix(color, "#d6d5d1", dark ? .28 : .5);
+  const row = (n, f) => phTimes(n, f), print = (x, y, r) => phDot(x, y, r, "none", 'stroke="#000" stroke-opacity=".28" stroke-width=".4"') + phDot(x, y, r, "#000", 'fill-opacity=".05"');
+  const cover = (x, y, cw, ch, r) => phPane(x, y, cw, ch, r) + `<svg x="${x + .8}" y="${y + .8}" width="${cw - 1.6}" height="${ch - 1.6}"><use href="#phw-${wall}"/></svg>`;
   switch (kind) {
-    case "one": return L(11.5, 11, 3.4) + F(18.5, 11);
-    case "two": return B(5.5, 6, 20, 9, 4.5) + L(10.5, 10.5, 3.1) + L(19, 10.5, 3.1) + F(29, 10.5);
-    case "xr": return L(11.5, 12, 4) + F(11.5, 20);
-    case "x": return B(5.5, 6, 10, 24, 5) + L(10.5, 11.5, 3.2) + F(10.5, 18) + L(10.5, 24.5, 3.2);
-    case "sq2": return B(5.5, 6, 21, 21, 6) + L(11.5, 11.8, 3.7) + L(11.5, 21.2, 3.7) + F(21, 12);
-    case "diag": return B(5.5, 6, 21, 21, 6) + L(11.5, 12, 3.7) + L(20.5, 21, 3.7) + F(21, 12);
-    case "pro": return B(5.5, 6, 23, 23, 6.5) + L(11.5, 12, 3.9) + L(11.5, 23, 3.9) + L(22, 17.5, 3.9) + F(23.5, 9.5);
-    case "pill2": return B(6, 6, 11, 22, 5.5) + L(11.5, 11.7, 3.9) + L(11.5, 22.3, 3.9) + F(21.5, 17);
-    case "pill3": return B(5.5, 6, 11, 34, 5.5) + three(11) + F(21.5, 12);
-    case "plateau": return B(4, 5, 44, 26, 8) + L(12, 12, 4.2) + L(12, 24, 4.2) + L(23, 18, 4.2) + F(42, 11) + `<rect x="9" y="40" width="34" height="54" rx="6" fill="#fff" fill-opacity=".12"/>`;
-    case "air": return B(4, 5, 44, 14, 7) + L(12, 12, 4.8) + F(41, 12);
-    case "s7": return B(20.5, 7, 11, 11, 3) + L(26, 12.5, 4) + F(36, 12.5);
-    case "s8": return L(26, 13, 4) + F(18.5, 13) + B(32.5, 8.5, 5.5, 9, 2.2, "#000", .35);
-    case "s9": return B(20.5, 7, 11, 21, 4, "#000", .3) + L(26, 12.8, 3.8) + B(23, 19, 6, 6.5, 2.2) + F(35.5, 12.8);
-    case "s9p": return B(20.5, 7, 11, 31, 4, "#000", .3) + L(26, 12.8, 3.8) + L(26, 22.6, 3.8) + B(23, 29, 6, 6.5, 2.2) + F(35.5, 12.8);
-    case "n8": return B(9, 8.5, 34, 11, 3, "#000", .3) + L(15.5, 14, 3.7) + L(25, 14, 3.7) + F(31.5, 14) + B(35, 9.7, 5.5, 8.6, 2);
-    case "n9": return B(12, 8, 28, 11, 3, "#000", .3) + L(18.5, 13.5, 3.7) + L(28, 13.5, 3.7) + F(35.5, 13.5) + B(21.5, 22, 9, 4.5, 2);
-    case "s10e": return B(12.5, 8, 27, 11, 4.5, "#000", .3) + L(19, 13.5, 3.7) + L(28.5, 13.5, 3.7) + F(35.5, 13.5);
-    case "s10": return B(8, 8, 36, 11, 4.5, "#000", .3) + L(14, 13.5, 3.6) + L(23, 13.5, 3.6) + L(32, 13.5, 3.6) + F(39.5, 13.5);
-    case "n10": return B(5, 6, 10.5, 33, 5.2, "#000", .3) + three(10.2, 3.7, 12, 10.4) + F(20, 12);
-    case "s20": return B(5, 6, 14, 33, 4.5, "#000", .35) + three(10.5, 3.8, 12, 10.4) + F(16.4, 12);
-    case "s20p": return B(5, 6, 18, 33, 4.5, "#000", .35) + three(10.8, 3.8, 12, 10.4) + F(19, 12) + L(19, 22.4, 2);
-    case "u20": return B(5, 6, 21, 36, 4.5, "#000", .35) + L(12, 13, 4.7) + L(12, 24, 4.7) + `<rect x="8" y="31.5" width="8" height="7" rx="1.5" fill="#0b0e14" stroke="#aab1bd" stroke-width=".7"/><rect x="10" y="33.3" width="4" height="3.4" rx=".8" fill="url(#ppLens)"/>` + F(21, 12);
-    case "contour": return B(2.2, 2.2, 15.5, 38, 6.2, tone || "#fff", tone ? .95 : .18) + three(10) + F(22, 12.5);
-    case "contourU": return B(2.2, 2.2, 25.5, 40, 6.2, "#fff", .14) + three(10) + L(20.5, 18, 2.9) + L(20.5, 29, 2.9) + F(20.5, 10.5);
-    case "ultra": return three(10.5, 4.3) + L(20.8, 18, 3) + L(20.8, 29, 3) + F(20.8, 10.8);
-    case "duo": return L(11, 12.5, 4) + L(11, 23.5, 4) + F(19.5, 12.5);
-    case "quad": return B(5, 6, 20, 34, 5) + three(11, 3.8) + L(19.5, 18, 2.3) + F(19.5, 28);
-    case "quadL": return B(5, 6, 21, 27, 5, "#000", .35) + L(11, 12, 3.6) + L(11, 22, 3.6) + L(20, 17, 3) + L(20, 26.5, 2.2) + F(20, 10);
-    case "flip": return dark(5, 6, 40, 11, 3) + L(11.5, 11.5, 3.4) + L(20.5, 11.5, 3.4) + `<rect x="28" y="9" width="14" height="5" rx="1.5" fill="#39507e"/>`;
-    case "flip3": return dark(4, 4, 44, 23, 4) + L(11, 10, 3.5) + L(11, 20.5, 3.5) + `<rect x="19" y="7" width="26" height="17" rx="2.5" fill="url(#ppCover)"/>`;
-    case "flip5": return dark(4, 4, 44, 45, 5) + `<rect x="5.5" y="5.5" width="41" height="42" rx="4" fill="url(#ppCover)"/>` + L(12.5, 12.5, 4.3) + L(23.5, 12.5, 4.3) + F(31, 12.5);
-    case "p4a": return dark(5, 6, 17, 17, 4.5) + L(11, 12, 3.5) + F(17.5, 18.5);
-    case "p5": return dark(5, 6, 20, 20, 5) + L(11, 16, 3.5) + L(19.5, 16, 3.5) + F(15.2, 9.8);
-    case "p6": return `<rect x="1.5" y="16" width="49" height="13" fill="#0a0c11"/>` + L(11, 22.5, 4) + L(21, 22.5, 4) + F(42, 22.5);
-    case "p6p": return `<rect x="1.5" y="16" width="49" height="13" fill="#0a0c11"/>` + L(11, 22.5, 4) + L(20.5, 22.5, 4) + L(30, 22.5, 4) + F(42, 22.5);
-    case "p7": return metal + dark(8, 18.5, 21, 9, 4.5) + L(13, 23, 3.5) + L(24, 23, 3.5) + F(38, 23);
-    case "p7p": return metal + dark(6.5, 18.5, 21, 9, 4.5) + L(11.5, 23, 3.5) + L(22.5, 23, 3.5) + dark(30, 18.5, 9, 9, 4.5) + L(34.5, 23, 3.5) + F(44, 23);
-    case "p9": return B(4.5, 13, 43, 14.5, 7.2, "#e6e9ee", .8) + dark(6.5, 15, 32, 10.5, 5.2) + L(12, 20.2, 3.9) + L(22, 20.2, 3.9) + L(32, 20.2, 3.9) + F(43, 20.2);
-    case "p9a": return dark(5.5, 9, 20, 9.5, 4.7) + L(10.7, 13.7, 3.6) + L(20, 13.7, 3.6) + F(30, 13.7);
-    case "p9f": return B(4.5, 6, 25, 22, 5, "#e6e9ee", .6) + dark(6.5, 7.8, 21, 8.5, 4.2) + dark(6.5, 17.8, 21, 8.5, 4.2) + L(11.5, 12, 3.2) + L(20, 12, 3.2) + L(11.5, 22, 3.2) + L(20, 22, 3.2);
-    default: return L(11, 12.5, 4) + L(11, 23.5, 4) + L(11, 34.5, 4) + F(19.5, 12.5);
+    // iPhone
+    case "one5": return phDot(8.6, 8.4, 3.5, "url(#phRing)") + phDot(8.6, 8.4, 3, "#07080b") + E(8.6, 8.4, 2.8) + phDot(14, 8.4, .5, "#222") + phBox(16.4, 6.7, 2.7, 3.6, 1.3, "url(#phFlash)");
+    case "one": return L(11.4, 10.8, 4.8, ring) + phDot(18.3, 10.8, .45, "#222") + F(22.6, 10.8);
+    case "two": return phBump(5, 5, 25, 11.6, 5.8, lift) + L(11, 10.8, 4.5, ring) + L(24, 10.8, 4.5, ring) + F(35.5, 10.8);
+    case "xr": return L(12.8, 13.2, 6.4, ring) + phDot(12.8, 21.4, .45, "#333") + F(12.8, 25.2, 1.9);
+    case "x": return phBump(6.4, 6.2, 11.6, 26.4, 5.8, phMix(color, "#1a1b1f", .82)) + E(12.2, 12.4, 4.9) + F(12.2, 19.4, 1.7) + E(12.2, 26.4, 4.9);
+    case "sq2": return phIsle(4.6, 4.6, 29, 29, 8.2, color, false) + L(12.6, 12.4, 5.9, ring) + L(12.6, 25.8, 5.9, ring) + F(26, 19.1, 2) + phDot(26, 12.2, .5, "#333");
+    case "diag": return phIsle(4.4, 4.4, 30.4, 30.4, 8.8, color, clear) + L(12.7, 12.7, 7, ring) + L(26.5, 26.5, 7, ring) + F(26.6, 12.4, 1.9) + phDot(12.7, 27, .4, "#222");
+    case "pro11": case "pro12": case "pro13": case "pro14": {
+      const [side, r] = { pro11: [31, 6.3], pro12: [31.6, 6.6], pro13: [35.6, 7.6], pro14: [37.6, 8] }[kind], a = 4 + side * .255, b = 4 + side * .745;
+      return phIsle(4, 4, side, side, side * .29, color, true) + L(a, a, r, pro) + L(a, b, r, pro) + L(b, 4 + side / 2, r, pro) + F(b, 4 + side * .14, 1.8) + (kind === "pro11" ? "" : S(b, 4 + side * .86, 1.9));
+    }
+    case "pill16": return phIsle(4.3, 3.5, 18.2, 36.4, 9.1, color, true) + L(13.4, 12.6, 7.9, ring) + L(13.4, 30.8, 7.9, ring) + phDot(20.6, 21.7, .35, "#1a1a1c") + F(29.4, 21.7, 2);
+    case "plateau": return phBox(4.2, 47, w - 8.4, h - 51.4, 10.5, phMix(color, "#ffffff", .12), 'stroke="#000" stroke-opacity=".2" stroke-width=".3"') + phBox(4.2, 47, w - 8.4, h - 51.4, 10.5, "url(#phFrost)")
+      + phBump(2.6, 2.6, w - 5.2, 41, 12.5, lift) + L(13.8, 13.8, 8.2, pro) + L(13.8, 32.4, 8.2, pro) + L(32, 23.1, 8.2, pro) + F(w - 11, 12, 2.2) + phDot(w - 11, 23.1, .5, "#222") + S(w - 11, 34.2, 2.3);
+    case "air": return phBump(2.6, 2.6, w - 5.2, 23.6, 11.8, lift) + L(14.6, 14.4, 8.3, pro) + phDot(27.6, 14.4, .5, "#333") + F(w - 13, 14.4, 2.1);
+    case "duo": return phBump(3.6, 4, 47, 18, 9, lift) + L(13, 13, 7) + L(29.6, 13, 7) + F(43, 13, 1.9);
+
+    // Galaxy S and Note
+    case "s7": return phBump(mid - 7, 11, 14, 14, 3.4, "#15161a") + L(mid, 18, 5.6) + F(mid + 13, 14.8, 1.5) + phBox(mid + 11.4, 18, 3.2, 5, 1, "#1a1012", 'stroke="#555" stroke-width=".2"');
+    case "s8": return phBump(mid - 6.8, 9.8, 13.6, 13.6, 3.2, "#111216") + E(mid, 16.6, 5.6) + phPane(mid + 9.4, 9.8, 8, 13.6, 3.2) + phPane(mid - 13.6, 9.8, 4.4, 13.6, 2) + F(mid - 11.4, 13.2, 1.4) + phDot(mid - 11.4, 19.4, .9, "#6b2230");
+    case "s9": return phBump(mid - 6.8, 9.6, 13.6, 25.6, 3.4, "#0b0c10") + E(mid, 16.6, 5.6) + phBox(mid - 4.6, 24.8, 9.2, 8, 2.8, "#1d1f24", 'stroke="#4d515a" stroke-width=".3"') + phPane(mid + 9.4, 9.6, 4.4, 13.6, 2) + F(mid + 11.6, 13, 1.4) + phDot(mid + 11.6, 19.2, .9, "#6b2230");
+    case "s9p": return phBump(mid - 6.8, 9.6, 13.6, 38, 3.4, "#0b0c10") + E(mid, 16.6, 5.6) + E(mid, 29, 5.6) + phBox(mid - 4.6, 37.4, 9.2, 8, 2.8, "#1d1f24", 'stroke="#4d515a" stroke-width=".3"') + phPane(mid + 9.4, 9.6, 4.4, 13.6, 2) + F(mid + 11.6, 13, 1.4) + phDot(mid + 11.6, 19.2, .9, "#6b2230");
+    case "s10": case "s10e": {
+      const n = kind === "s10" ? 3 : 2, sw = n * 10.9 + 11.2, x = mid - sw / 2;
+      return phPane(x, 17.4, sw, 11.6, 3.3) + row(n, i => E(x + 5.9 + i * 10.9, 23.2, 2.9)) + phBox(x + sw - 10.4, 21.6, 3.3, 3.3, 1, "url(#phFlash)") + phBox(x + sw - 5.8, 20.1, 2.8, 6.3, .7, "#46484e") + phBox(x + sw - 5.8, 20.1, 2.8, 1.6, .5, "#54718f");
+    }
+    case "n8": return phPane(mid - 21, 11, 42, 13.6, 2.6) + E(mid - 14.4, 17.8, 5) + E(mid - 3, 17.8, 5) + phBox(mid + 4.4, 14, 3, 3, .8, "url(#phFlash)") + phDot(mid + 5.9, 20.6, .9, "#6b2230") + phBox(mid + 10.6, 12.6, 8, 10.6, 2.4, "#1d1f24", 'stroke="#4d515a" stroke-width=".3"');
+    case "n9": return phPane(mid - 17, 11.6, 34, 12.6, 2.6) + E(mid - 10.6, 17.9, 4.8) + E(mid + .8, 17.9, 4.8) + phBox(mid + 9.2, 14.4, 3, 3, .8, "url(#phFlash)") + phDot(mid + 10.7, 20.9, .9, "#6b2230") + phBox(mid - 6, 27, 12, 6.4, 2.6, "#14161b", 'stroke="#4d515a" stroke-width=".35"');
+    case "n10": case "n10p": return phPane(5.6, 6.4, 12.6, 41, 6.3) + row(3, i => E(11.9, 14 + i * 12.8, 4.8)) + F(23.6, 12.6, 1.8) + (kind === "n10p" ? S(23.6, 20.6, 1.8) + S(23.6, 28.6, 1.8) : "");
+    case "s20": return phPane(4.6, 5.6, 19.6, 37.6, 5.4) + row(3, i => E(12.4, 12.8 + i * 11.8, 4.8)) + phBox(19.2, 11.4, 2.6, 2.6, .8, "url(#phFlash)");
+    case "s20p": return phPane(4.6, 5.6, 23.4, 38.6, 5.4) + row(3, i => E(12.6, 13 + i * 12, 5)) + phBox(21.6, 11.6, 2.8, 2.8, .8, "url(#phFlash)") + E(23, 25, 2.4);
+    case "u20": return phPane(4.6, 5.6, 27.6, 48, 5.6) + E(14, 15, 6.6) + E(14, 30, 6) + phBox(7.4, 38.6, 13.4, 11, 2.6, "#0d0f15", 'stroke="#262b36" stroke-width=".4"') + phBox(10.6, 41.2, 7, 5.8, 1.2, "#1c2338") + phDot(15.6, 43, .5, "#dfe6ff") + phBox(24.2, 11.4, 3, 3, .9, "url(#phFlash)") + E(25.7, 24, 2.4);
+    case "s20fe": return phBump(5, 6, 17.6, 39, 5.4, phMix(color, "#26282c", .35)) + L(13.8, 13.6, 5.4) + L(13.8, 25.6, 5.4) + L(13.8, 37.2, 4.6) + F(27.2, 13, 1.7);
+    case "n20": return phBump(5, 6, 17.6, 41, 5, phMix(color, "#26282c", .3)) + row(3, i => L(13.8, 14 + i * 12.4, 5.3)) + F(27.2, 13, 1.7);
+    case "n20u": return phBump(4.6, 5.4, 27.6, 53, 5.4, phMix(color, "#1d1a1a", .3)) + row(3, i => L(14.6, 15.6 + i * 16, 7.3, "#b98f7c")) + F(26.8, 14.6, 1.7) + S(26.8, 31.6, 1.8) + S(26.8, 39.6, 1.4);
+    case "contour": return `<path d="M.9 9.4Q.9 .9 9.4 .9H16q6.6 0 6.6 6.6v35.6q0 6.4-6.4 6.4H.9z" fill="#000" fill-opacity=".22" transform="translate(.5 .7)"/><path d="M.9 9.4Q.9 .9 9.4 .9H16q6.6 0 6.6 6.6v35.6q0 6.4-6.4 6.4H.9z" fill="${tone || phMix(color, "#8a8d93", .22)}" stroke="url(#phEdge)" stroke-width=".4"/>` + row(3, i => L(12, 11.4 + i * 13.6, 5.7)) + F(27.4, 11.4, 1.8);
+    case "contourU": return `<path d="M.9 9.4Q.9 .9 9.4 .9H28q7 0 7 7v41q0 6.6-6.6 6.6H.9z" fill="#000" fill-opacity=".25" transform="translate(.5 .7)"/><path d="M.9 9.4Q.9 .9 9.4 .9H28q7 0 7 7v41q0 6.6-6.6 6.6H.9z" fill="${phMix(color, "#6a6d74", .2)}" stroke="url(#phEdge)" stroke-width=".4"/>` + row(3, i => L(12.4, 12.4 + i * 15.6, 6.4)) + F(27, 9.4, 1.6) + S(27, 17.4, 1.8) + L(27, 29.4, 5.2) + S(27, 42, 1.6);
+    case "ultra": return row(3, i => L(14.2, 14.6 + i * 16.2, 7, own)) + F(30.6, 13, 1.7) + S(30.6, 20.6, 2.6) + L(30.6, 33.4, 5.2, own) + S(30.6, 45, 1.4);
+    case "ultraPill": return phBump(5, 5.4, 19.4, 52.4, 9.7, lift) + row(3, i => L(14.7, 15.2 + i * 16.4, 7.4)) + F(31.4, 13, 1.7) + S(31.4, 20.6, 2.6) + L(31.4, 33.4, 5);
+    case "tri": return row(3, i => L(13.8, 14 + i * 14.6, 6.3, own)) + F(26.6, 13.4, 1.8);
+    case "pill3": return phBump(5.6, 5.8, 17, 45, 8.5, lift) + row(3, i => L(14.1, 14.4 + i * 13.9, 6.3)) + F(28.4, 13.4, 1.8);
+    case "edge2": return phBump(5.4, 5.6, 17.6, 33, 8.8, lift) + L(14.2, 14.6, 6.8) + L(14.2, 29.6, 6.8) + F(28.8, 13.6, 1.8);
+
+    // Galaxy A
+    case "triSlab": return phBox(6, 6.2, 15.6, 45, 7.8, deep, 'fill-opacity=".55"') + row(3, i => L(13.8, 14.2 + i * 14.4, i === 2 ? 5 : 6, own)) + F(27, 13.6, 1.8);
+    case "tri32": return row(3, i => L(13.4, 14 + i * 13.6, i === 2 ? 4.6 : 5.6, own)) + S(24.8, 27.6, 2.4) + F(24.8, 14, 1.8);
+    case "pillA": return phBump(6, 6, 16, 44, 8, "#0c0d10") + row(3, i => E(14, 14.2 + i * 13.8, i === 2 ? 5 : 6.4) + phDot(14, 14.2 + i * 13.8, i === 2 ? 4.8 : 6.4, "none", 'stroke="#4b4f57" stroke-width=".4"')) + F(28, 13.6, 1.8);
+    case "pillA2": return phBump(6, 6, 16, 31, 8, phMix(color, "#26282c", .3)) + L(14, 14, 6) + L(14, 28.8, 6) + F(28, 13.6, 1.8);
+    case "duo2": return L(13.8, 14, 6.2, own) + L(13.8, 29.4, 6.2, own) + F(26.6, 14, 1.8);
+    case "quad0": return row(3, i => L(13.4, 14 + i * 13.4, 5.6, own)) + S(24.8, 27.4, 2.6) + F(24.8, 14, 1.8);
+    case "quad": return phBump(4.8, 5.4, 26.6, 43.4, 6.6, lift, 'fill-opacity=".9"') + row(3, i => L(13, 13.6 + i * 13.4, 5.6)) + S(25, 34, 2.7) + phDot(25, 27, .5, "#333") + F(25, 13.6, 1.8);
+    case "quadL": return phPane(5, 5.6, 25.6, 33.6, 5.4) + E(12.2, 13, 5) + E(12.2, 25, 5) + E(23.6, 19.4, 4) + E(23.6, 32, 3.4) + phBox(22.2, 9, 2.8, 2.8, .9, "url(#phFlash)");
+
+    // Galaxy Z
+    case "fold2": return phBump(5, 6, 16.4, 43, 4.4, phMix(color, "#26282c", .45)) + row(3, i => L(13.2, 13.8 + i * 13.6, 5.4)) + F(13.2, 53, 1.6);
+    case "fold3": return phBump(5.4, 6, 14, 43.6, 7, phMix(color, "#16171a", .7)) + row(3, i => L(12.4, 13.4 + i * 12.6, 5.4)) + F(12.4, 46.4, 1.3);
+    case "fold6": return phBump(5.4, 6, 16, 45, 8, phMix(color, "#16171a", .42)) + row(3, i => L(13.4, 14 + i * 14.4, 6.4)) + F(27, 13, 1.7);
+    case "fold8": return phBump(5.4, 6, 17, 33, 8.5, phMix(color, "#16171a", .3)) + L(13.9, 14.6, 6.8) + L(13.9, 30.2, 6.8) + F(28.4, 14, 1.8);
+    case "flip": return phPane(6, 7, 27, 11.6, 5.4) + E(12.4, 12.8, 4.4) + E(23, 12.8, 4.4) + F(29.6, 12.8, 1.1) + phBox(w - 27, 8, 20.6, 9.4, 2, "#0a0b0f") + phBox(w - 25, 11.4, 9, 2.4, .8, "#dfe6ff", 'fill-opacity=".85"');
+    case "flip3": return phBox(1.1, 1.1, w - 2.2, 33, 7, "#090a0d") + phBox(1.1, 1.1, w - 2.2, 33, 7, "url(#phGlassy)") + L(12, 11.6, 6) + L(12, 25, 6) + F(21.4, 25, 1.4) + `<svg x="26" y="7" width="${w - 32}" height="21"><use href="#phw-${wall}"/></svg>`;
+    case "flip5": return cover(3, 3, w - 6, h / 2 - 8, 6.4) + phBox(3.8, 3.8, w * .56, 17.6, 5.6, "#07080b") + L(12.4, 12.4, 6.7) + L(28, 12.4, 6.7) + F(38, 12.4, 1.5);
+    case "flip7": return cover(1.4, 1.4, w - 2.8, h / 2 - 3.4, 8.2) + L(12.8, 13, 7) + L(29, 13, 7) + F(39.6, 13, 1.5);
+
+    // Pixel
+    case "p4a": return phPane(5.4, 5.6, 20, 20, 5) + E(12, 12.2, 4.6) + phBox(18.8, 18.4, 3, 3, 1.5, "url(#phFlash)") + print(mid, 40, 6);
+    case "p5": return phPane(5.4, 5.6, 22.6, 22.6, 5.4) + E(11.8, 17, 4.7) + E(21.6, 17, 4.7) + F(16.7, 10, 1.4) + S(16.7, 24, 1) + print(mid, 41, 6);
+    case "p6": case "p6p": return phBox(1, 1, w - 2, 20, 6, phMix(color, { "#fde4d2": "#e8705c", "#f5ecc8": "#eec48c" }[color] || "#7b7f86", color === "#fde4d2" || color === "#f5ecc8" ? 1 : .3)) + phBox(1, 12, w - 2, 9, 0, phMix(color, { "#fde4d2": "#e8705c", "#f5ecc8": "#eec48c" }[color] || "#7b7f86", color === "#fde4d2" || color === "#f5ecc8" ? 1 : .3))
+      + phBox(.5, 37.4, w - 1, 1.6, 0, "#000", 'fill-opacity=".25"') + phBox(.5, 19.6, w - 1, 18, 0, "#111215") + phBox(.5, 19.6, w - 1, 18, 0, "url(#phGlassy)") + phBox(.5, 19.6, w - 1, .5, 0, "#9a9da3", 'fill-opacity=".7"')
+      + E(15, 28.6, 5.4) + E(28.6, 28.6, 5) + (kind === "p6p" ? phBox(37, 24.4, 8.4, 8.4, 1.6, "#0d0f15", 'stroke="#262b36" stroke-width=".4"') + E(41.2, 28.6, 3.6) : "") + F(w - 13, 28.6, 2);
+    case "p7": case "p7p": case "p8": case "p8p": {
+      const pro = kind.endsWith("p") && kind.length > 2, y = 17.4, bh = 19;
+      return phBox(.3, y + bh, w - .6, 1.4, 0, "#000", 'fill-opacity=".22"') + phBox(.3, y, w - .6, bh, 0, phMix(own, "#b9bcc0", .3)) + phBox(.3, y, w - .6, bh, 0, "url(#phMetal)") + phBox(.3, y, w - .6, .5, 0, "#fff", 'fill-opacity=".7"')
+        + (kind === "p8p" ? phPane(9, y + 3, 43, 13, 6.5) + E(16, y + 9.5, 5) + E(30.4, y + 9.5, 5.2) + E(45, y + 9.5, 4.6) + F(w - 12, y + 5.4, 1.7) + S(w - 12, y + 13.2, 1.7)
+          : pro ? phPane(8, y + 3, 29, 13, 6.5) + E(15, y + 9.5, 5) + E(29.6, y + 9.5, 5) + phPane(39.4, y + 3, 13, 13, 6.5) + E(45.9, y + 9.5, 4.8) + F(w - 10, y + 9.5, 1.8) : phPane(9.6, y + 3, 31, 13, 6.5) + E(17, y + 9.5, 5) + E(32.6, y + 9.5, 5) + phDot(w - 20.4, y + 9.5, .5, "#333") + F(w - 13.4, y + 9.5, 1.9));
+    }
+    case "p9": case "p9pro": case "p10": {
+      const pane = kind === "p9" ? w - 27 : w - 21;
+      return phBump(4.4, 12, w - 8.8, 21, 10.5, phMix(own, "#c9ccd1", .25)) + phPane(6.4, 14, pane, 17, 8.5) + E(15.4, 22.5, 6) + E(kind === "p9" ? 33 : 32.4, 22.5, 6) + (kind === "p9" ? "" : phBox(42.4, 18.2, 8.6, 8.6, 1.8, "#0b0d13", 'stroke="#232938" stroke-width=".3"') + E(46.7, 22.5, 3.8))
+        + (kind === "p9pro" ? F(w - 10.4, 18.8, 1.9) + S(w - 10.4, 26, 1.8) : F(w - 11.6, 22.5, 2.1));
+    }
+    case "p11": return phBump(4.4, 12, w - 8.8, 21, 10.5, phMix(own, "#c9ccd1", .25)) + phPane(5.4, 13, w - 10.8, 19, 9.5) + E(15.4, 22.5, 6) + E(30, 22.5, 6) + phBox(39.4, 18.2, 8.6, 8.6, 1.8, "#0b0d13", 'stroke="#232938" stroke-width=".3"') + E(43.7, 22.5, 3.8) + F(w - 14, 22.5, 2.2);
+    case "p9a": case "p10a": return (kind === "p9a" ? phBump(7.4, 9.8, 32, 17.4, 8.7, "#0a0b0e") : phPane(7.4, 9.8, 32, 17.4, 8.7)) + E(16.4, 18.5, 5.6) + E(30.4, 18.5, 5.6) + F(45.6, 18.5, 2);
+    case "pf": return phBox(.3, 13.4, w - .6, 16.6, 0, "#000", 'fill-opacity=".18"') + phBump(3.4, 13, w - 6.8, 16, 8, own) + phPane(9, 15.4, 42, 11.2, 5.6) + E(16, 21, 4.6) + E(29.6, 21, 4.6) + E(43.4, 21, 4.4) + F(w - 14, 21, 1.8);
+    case "p9f": case "p11f": return phBump(5, 7, 42, 33, 9, phMix(own, "#c9ccd1", .25)) + phPane(7.6, 9.4, kind === "p9f" ? 28 : 36.8, 13, 6.5) + phPane(7.6, 24.6, kind === "p9f" ? 28 : 36.8, 13, 6.5) + E(14.6, 15.9, 5) + E(28.4, 15.9, 5) + E(kind === "p9f" ? 14.6 : 36.6, 31.1, 5) + (kind === "p9f" ? E(28.4, 31.1, 3) + F(41, 15.9, 1.6) + S(41, 31.1, 1.4) : F(14.6, 31.1, 1.9) + E(25.4, 31.1, 3));
+
+    // Motorola and OnePlus
+    case "moto2": return phBump(5.4, 5.8, 22, 38, 8, lift) + L(16.4, 15.4, 6.8) + L(16.4, 33, 6.8) + F(34, 14, 1.8);
+    case "moto4": return phBump(5, 5.4, 37, 37, 10, lift) + L(14.6, 15, 7.2) + L(32.4, 15, 7.2) + L(14.6, 32.8, 7.2) + phDot(32.4, 32.8, 6.6, "#0a0b0e", 'stroke="#4b4f57" stroke-width=".5"') + F(32.4, 32.8, 2.4);
+    case "razr": return cover(3, 3, w - 6, h / 2 - 12, 6) + L(13.4, 13.4, 7) + L(30, 13.4, 7) + F(40.4, 13.4, 1.6);
+    case "razrBig": return cover(1.6, 1.6, w - 3.2, h / 2 - 4, 8.4) + L(13.4, 13.4, 7.2) + L(30.4, 13.4, 7.2) + F(41, 13.4, 1.6);
+    case "op8": return phBump(mid - 7.4, 14, 14.8, 40, 7.4, phMix(color, "#26282c", .45)) + row(3, i => L(mid, 21.6 + i * 12.4, 5.2)) + F(mid, 58.4, 1.6);
+    case "op8t": return phPane(6, 6.4, 23, 43, 6) + E(14, 15, 5.6) + E(14, 28.6, 5) + E(23, 22, 2.6) + E(14, 40.6, 3.4) + F(23, 13.6, 1.6);
+    case "op9": return phBump(5.6, 6, 24, 44, 6.4, lift) + L(17.6, 16.6, 7.8) + L(17.6, 36, 7.8) + S(26.4, 26.4, 1.8) + F(9, 26.4, 1.3);
+    case "op10": return `<path d="M.8 6.4h36q7 0 7 7v29.4q0 7-7 7H.8z" fill="#000" fill-opacity=".25" transform="translate(.4 .8)"/><path d="M.8 6.4h36q7 0 7 7v29.4q0 7-7 7H.8z" fill="#17191c" stroke="url(#phEdge)" stroke-width=".4"/>` + L(12.6, 18, 7) + L(32, 18, 7) + L(12.6, 38, 7) + F(32, 38, 2.6);
+    case "op11": return phBox(.8, 13, 16, 34, 2, phMix(color, "#26282c", .35)) + phBump(5, 7, 46, 46, 23, phMix(color, "#26282c", .4)) + L(18.6, 20.6, 7.6) + L(37.4, 20.6, 7.6) + L(18.6, 39.4, 7.6) + F(37.4, 39.4, 2.6);
+    case "op13": return phBump(6, 7, 44, 44, 22, "#15171b", 'stroke="#8d929a" stroke-width="1.2"') + L(18.8, 20, 7.4) + L(37.2, 20, 7.4) + L(18.8, 38, 7.4) + F(37.2, 38, 2.6) + phBox(50, 28.6, w - 50.8, .6, 0, "#c9ccd1", 'fill-opacity=".8"');
+    case "op15": return phBump(5.4, 5.6, 35, 35, 10.5, lift) + L(14.8, 15, 6.9) + L(14.8, 31.4, 6.9) + L(31.4, 23.2, 6.9) + F(33, 10.8, 1.6);
+    case "nord": return L(16, 17, 9, own) + L(16, 40, 9, own) + S(31, 40, 2) + F(31, 17, 2);
+    default: return row(3, i => L(13.8, 14 + i * 14.6, 6.3)) + F(26.6, 13.4, 1.8);
+  }
+}
+
+// The light on the back is what tells the materials apart
+function phFinish(finish, w, h, color) {
+  const all = (fill, more = "") => `<path d="M0 0h${w}v${h}H0z" fill="${fill}" ${more}/>`, dark = phBright(color) < .3;
+  switch (finish) {
+    case "curve": return all("url(#phGloss)", `fill-opacity="${dark ? .3 : .75}"`) + all("url(#phRoll)", `fill-opacity="${dark ? 1 : .8}"`);
+    case "gloss": return all("url(#phSky)") + all("url(#phGloss)", `fill-opacity="${dark ? .4 : .9}"`);
+    case "frost": return all("url(#phFrost)", `fill-opacity="${dark ? .45 : .8}"`) + all("url(#phGrain)", `fill-opacity="${dark ? .6 : .4}"`);
+    case "matte": return all("url(#phFrost)", 'fill-opacity=".3"') + all("url(#phGrain)");
+    case "shine": return all("url(#phShine)", `fill-opacity="${dark ? .45 : .9}"`);
+    case "lines": return all("url(#phStripe)") + all("url(#phShine)", `fill-opacity="${dark ? .4 : .65}"`);
+    case "prism": return `<path d="M0 0h${w}L${w * .4} ${h * .5}z" fill="#fff" fill-opacity=".34"/><path d="M${w} 0v${h * .62}L${w * .4} ${h * .5}z" fill="#ff9fd0" fill-opacity=".3"/><path d="M0 0l${w * .4} ${h * .5}L0 ${h}z" fill="#3f5fd0" fill-opacity=".22"/><path d="M0 ${h}l${w * .4} ${-h * .5}L${w} ${h}z" fill="#9fe6ff" fill-opacity=".34"/>` + all("url(#phShine)", 'fill-opacity=".5"');
+    case "aura": return all("url(#phAura)") + all("url(#phRoll)", 'fill-opacity=".7"');
+    case "metal": return all("url(#phBrush)") + all("url(#phMetal)");
+    case "unibody": return all("url(#phFrost)", `fill-opacity="${dark ? .4 : .7}"`) + all("url(#phGrain)", 'fill-opacity=".5"');
+    case "hide": return all("url(#phHide)") + all("url(#phFrost)", 'fill-opacity=".4"');
+    default: return "";
   }
 }
 
 let phonePicCount = 0;
 
-function phonePic(name) {
-  const row = PHONE_LOOKS.find(l => l[0].test(name || "")) || [null, "tri", "hole", "#5c8288 #243d45", 7, .97];
-  let [, camera, front, colours, corner, size, tone] = row;
-  if (/Plus|Max|XL|\+/.test(name)) size = 1;
-  const [light, deep] = colours.split(" "), id = "pp" + (++phonePicCount), fold = front.startsWith("fold");
-  const apple = /iPhone/.test(name);
-  const body = (w, h, fill) => `<rect x="1.5" y="1.5" width="${w}" height="${h}" rx="${corner}" fill="${fill}" stroke="url(#ppSteel)" stroke-width="1.5"/>`;
-  const hinge = camera.startsWith("flip") ? `<path d="M1.5 52h49" stroke="#000" stroke-opacity=".45" stroke-width="1"/>` : "";
-  const back = body(fold ? 38 : 49, 101, `url(#${id}b)`) + hinge
-    + (fold ? `<g clip-path="url(#ppHalf)">${phoneCamera(camera, tone)}</g>` : phoneCamera(camera, tone));
+function phonePic(name, look = {}) {
+  const [, w, h, corner, camera, front, finish, frame, usual, system, open, tone] = PHONE_ROWS.find(row => row[0].test(name || ""));
+  const picked = Object.hasOwn(PHONE_COLORS, look.color || "") ? PHONE_COLORS[look.color] : "", color = picked || usual, id = "ph" + (++phonePicCount);
+  // The newest background that is not newer than the system on the phone
+  const os = /(\d+)/.exec(/^(iOS|Android) \d/.test(look.os || "") ? look.os : ""), kind = system[0];
+  const known = { i: [7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 26, 27], a: [6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17], p: [10, 11, 12, 13, 14, 15, 16, 17], o: [10, 11, 12, 13, 14, 15, 16] }[kind];
+  const wall = os ? kind + (known.filter(v => v <= +os[1]).pop() || known[0]) : system;
+  const apple = kind === "i", book = !!open, turned = PHONE_TURNED.test(camera), flip = /^(flip|razr)/.test(camera);
 
-  const bezel = Math.max(1, corner - 2.3);
-  const s = fold ? { x: 4, y: 4, w: 62, h: 74, r: bezel }
-    : front === "home" || front === "oval" ? { x: front === "oval" ? 3 : 6, y: 15, w: front === "oval" ? 46 : 40, h: 74, r: 1 }
-    : front === "tall" ? { x: 2.6, y: 8.5, w: 46.8, h: 87, r: 4 }
-    : front === "top" ? { x: 4.2, y: 10, w: 43.6, h: 86, r: 3 }
-    : apple ? { x: 5.2, y: 5.2, w: 41.6, h: 93.6, r: bezel }
-    : { x: 4.2, y: 4.2, w: 43.6, h: front === "drop" ? 93 : 95.6, r: bezel };
-  const dot = (x, y) => `<circle cx="${x}" cy="${y}" r="1.7" fill="#000"/>`;
-  const slot = `<rect x="22" y="8.6" width="8" height="1.3" rx=".6" fill="#4a505b"/>`;
-  const top = {
-    home: slot + `<circle cx="26" cy="95.5" r="4" fill="#0b0d12" stroke="#7d8490" stroke-width=".7"/>`,
-    oval: slot + `<rect x="19.5" y="93" width="13" height="5" rx="2.5" fill="#0b0d12" stroke="#7d8490" stroke-width=".7"/>`,
-    notch: `<path d="M15 5h22c-1.2 0-1.6.8-1.6 1.8 0 1.7-1.2 2.7-2.8 2.7H19.4c-1.6 0-2.8-1-2.8-2.7 0-1-.4-1.8-1.6-1.8z" fill="#07090d"/>`,
-    island: `<rect x="19.5" y="8" width="13" height="3.8" rx="1.9" fill="#000"/>`,
-    drop: `<path d="M21.5 4h9c-2 0-2.2 4.2-4.5 4.2S23.5 4 21.5 4z" fill="#07090d"/>`,
-    hole: dot(26, 9.5), holeR: dot(42, 9.5), holeL: dot(10, 9.5),
-    pillR: `<rect x="35" y="7.8" width="9.5" height="3.6" rx="1.8" fill="#000"/>`,
-    foldR: dot(51, 9), tall: slot.replace("8.6", "4.6"), top: slot.replace("8.6", "5.3"),
-  }[front] || "";
-  const { x, y, w, h, r } = s;
-  const bar = front === "home" || front === "oval" ? "" : `<rect x="${x + w / 2 - 7.5}" y="${y + h - 3.5}" width="15" height="1.2" rx=".6" fill="#fff" fill-opacity=".8"/>`;
-  const screen = body(fold ? 67 : 49, fold ? 79 : 101, "#07090d")
-    + `<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="${r}" fill="url(#${id}s)"/>`
-    + `<path d="M${x} ${y + h * .72}c${w * .3}-12 ${w * .55} 9 ${w} -7v${h * .28 + 7 - r}a${r} ${r} 0 0 1-${r} ${r}h-${w - 2 * r}a${r} ${r} 0 0 1-${r}-${r}z" fill="#fff" fill-opacity=".14"/>`
-    + `<path d="M${x + r} ${y}h${w * .62}L${x} ${y + h * .62}V${y + r}a${r} ${r} 0 0 1 ${r}-${r}z" fill="url(#ppGlare)"/>`
-    + (fold ? `<path d="M35 4v74" stroke="#000" stroke-opacity=".3" stroke-width="1.2"/>` : "") + top + bar;
+  // The metal or plastic around the phone
+  const light = phMix(color, "#ffffff", .55), deep = phMix(color, "#000000", .38), base = frame === "ti" ? phMix(color, "#a39d94", .45) : frame === "steel" ? phMix(color, "#d5d8dc", .55) : color;
+  const edge = frame === "steel" ? [[0, phMix(base, "#000000", .5)], [.012, "#ffffff"], [.035, phMix(base, "#000000", .32)], [.5, base], [.965, phMix(base, "#000000", .32)], [.988, "#ffffff"], [1, phMix(base, "#000000", .5)]]
+    : [[0, phMix(base, "#000000", .42)], [.014, phMix(base, "#ffffff", frame === "pl" ? .3 : .62)], [.04, phMix(base, "#000000", .1)], [.5, phMix(base, "#ffffff", .12)], [.96, phMix(base, "#000000", .16)], [.986, phMix(base, "#ffffff", .45)], [1, phMix(base, "#000000", .45)]];
+  const glass = finish === "curve" || finish === "aura" ? .55 : /unibody|metal/.test(finish) ? .3 : 1.05;
+  const defs = "<defs>" + phLine(id + "f", 0, 0, 1, 0, ...edge) + phLine(id + "b", .1, 0, .45, 1, [0, phMix(color, "#ffffff", .06)], [.4, color], [1, phMix(color, "#000000", .2)])
+    + `<clipPath id="${id}c">${phBox(glass, glass, w - glass * 2, h - glass * 2, Math.max(1.5, corner - glass), "#000")}</clipPath>`;
 
-  const turned = PHONE_TURNED.test(camera) && !fold;
-  const place = fold ? `<g>${back}</g><g transform="translate(14 30) ">${screen}</g>`
-    : `<g>${turned ? screen : back}</g><g transform="translate(31 8)">${turned ? back : screen}</g>`;
-  const wall = apple ? ["#1b2a63", "#6a3fa8", "#f08a5d"] : /Pixel/.test(name) ? ["#24324f", "#4f7fc0", "#f3c987"] : ["#0b2f4a", "#117a8b", "#7fd8a6"];
-  return `<svg class="phone-pic" viewBox="0 0 84 114" aria-hidden="true"><defs>`
-    + `<linearGradient id="${id}b" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="${light}"/><stop offset="1" stop-color="${deep}"/></linearGradient>`
-    + `<linearGradient id="${id}s" x1="0" y1="0" x2=".6" y2="1"><stop offset="0" stop-color="${wall[0]}"/><stop offset=".52" stop-color="${wall[1]}"/><stop offset="1" stop-color="${wall[2]}"/></linearGradient></defs>`
-    + `<g transform="translate(${42 * (1 - size)} ${57 * (1 - size)}) scale(${size})">${place}</g></svg>`;
+  const seam = /alu|steel|ti/.test(frame) ? [[0, h * .115], [w - 1, h * .115], [0, h * .885], [w - 1, h * .885]].map(([x, y]) => phBox(x, y, 1, .8, 0, phMix(base, "#6a6d72", .45))).join("") : "";
+  // Metal cannot let radio waves through: glass strips on the 5s, plastic bands on the 6, a line along the edge on the 7
+  const dark = phBright(color) < .3, strip = phMix(color, dark ? "#000000" : "#ffffff", .5);
+  const bands = finish !== "metal" ? "" : camera === "one5" ? [[0, 14.6], [h - 13.4, 13.4]].map(([y, l]) => phBox(0, y, w, l, 0, dark || color === PHONE_COLORS.Gray ? "#1d1e21" : "#f3f1ee") + phBox(0, y, w, l, 0, "url(#phGloss)", 'fill-opacity=".5"')).join("")
+    : /^iPhone 7/.test(name) ? `<path d="M0 12.4Q1.4 2 11 2H${w - 11}Q${w - 1.4} 2 ${w} 12.4M0 ${h - 12.4}Q1.4 ${h - 2} 11 ${h - 2}H${w - 11}Q${w - 1.4} ${h - 2} ${w} ${h - 12.4}" fill="none" stroke="${strip}" stroke-width=".9"/>`
+    : [17.4, h - 18.8].map(y => phBox(0, y, w, 1.4, 0, strip)).join("");
+  const back = phBox(0, 0, w, h, corner, `url(#${id}f)`) + (seam && finish !== "curve" ? seam : "") + phBox(.2, .2, w - .4, h - .4, corner - .2, "none", 'stroke="url(#phEdge)" stroke-width=".4"')
+    + `<g clip-path="url(#${id}c)">${phBox(0, 0, w, h, 0, `url(#${id}b)`)}${phFinish(finish, w, h, color)}${bands}${finish === "curve" ? "" : phTimes(3, i => phBox(glass, glass, w - glass * 2, h - glass * 2, Math.max(1.5, corner - glass), "none", `stroke="#000" stroke-opacity=".07" stroke-width="${1.2 + i * 1.5}"`))}`
+    + (flip ? phBox(0, h / 2 - 1.5, w, 3, 0, deep) + phBox(0, h / 2 - 1.5, w, .5, 0, light) + phBox(0, h / 2 + 1.6, w, .5, 0, "#000", 'fill-opacity=".3"') : "") + phCamera(camera, w, h, color, tone, wall, finish === "frost") + "</g>";
+
+  // The front, or the open inside of a phone that folds like a book
+  const [face, side, chin = side] = front.split(" ").map((v, i) => i ? +v : v), W = book ? open : w, homely = face === "home" || face === "oval", R = book ? Math.max(corner, 6) : corner;
+  const top = homely ? chin : face === "tall" ? 8 : face.startsWith("drop") ? side * 1.1 : finish === "curve" || frame === "pl" ? Math.max(side, 2.6) : side;
+  const curved = finish === "curve" && !homely || /^S7 edge/.test(name || ""), sr = homely ? .5 : face === "tall" ? 5 : Math.max(1.2, R - side * .85), sw = W - side * 2, sh = h - top - chin, sx = side;
+  const hole = (x, y, r = 1.9) => phDot(x, y, r, "#030406") + phDot(x, y, r * .45, "#10141f", 'stroke="#262b36" stroke-width=".15"') + phDot(x + r * .1, y - r * .1, r * .13, "#9fb0d6");
+  const cut = {
+    home: () => phDot(W / 2, h - chin / 2, 5.4, black === "#050608" ? "#0a0b0e" : "#fbfaf8", `stroke="${phBright(color) < .3 ? "#33363c" : phMix(color, "#6a6d72", .15)}" stroke-width=".7"`) + phBox(W / 2 - 5, chin * .55, 10, 1.3, .65, "#24262b") + phDot(W / 2 - 9.4, chin * .55 + .6, 1, "#1a2036"),
+    oval: () => phBox(W / 2 - 8, h - chin / 2 - 2.8, 16, 5.6, 2.8, "#0c0d10", `stroke="${light}" stroke-opacity=".75" stroke-width=".5"`) + phBox(W / 2 - 5, 5, 10, 1.2, .6, "#33363c") + phDot(W / 2 + 14, 5.6, 1.2, "#151b2c"),
+    tall: () => phBox(W / 2 - 5, 3.7, 10, 1.1, .55, "#26282d") + phDot(W / 2 + 14, 4.3, 1.4, "#121829") + phDot(W / 2 - 14, 4.3, .9, "#1a1418"),
+    notch: () => { const nw = /1[3-9]/.test(name) ? 26.6 : 34.6, x = W / 2 - nw / 2, y = side - .1; return `<path d="M${x - 2} ${y}h${nw + 4}q-2 0-2 2v.6q0 3-3 3H${x + 3}q-3 0-3-3v-.6q0-2-2-2z" fill="#050608"/>` + phBox(W / 2 - 4.5, y + .3, 9, .8, .4, "#1d1f24") + phDot(W / 2 + nw * .3, y + 2.8, 1, "#121a30"); },
+    island: () => phBox(W / 2 - 10.4, side + 2.6, 20.8, 6.2, 3.1, "#000") + phDot(W / 2 + 7.2, side + 5.7, 1.15, "#10172b"),
+    islet: () => phBox(W / 2 - 7.4, side + 2.6, 14.8, 6, 3, "#000") + phDot(W / 2 + 4.3, side + 5.6, 1.1, "#10172b"),
+    drop: () => `<path d="M${W / 2 - 6} ${top - .1}h12q-2.6 0-3.4 2.4-.9 2.8-2.6 2.8t-2.6-2.8q-.8-2.4-3.4-2.4z" fill="#050608"/>` + phDot(W / 2, top + 2.6, 1, "#141a2c"),
+    dropU: () => `<path d="M${W / 2 - 5} ${top - .1}h10q-1.8 0-1.8 1.8a3.2 3.2 0 0 1-6.4 0q0-1.8-1.8-1.8z" fill="#050608"/>` + phDot(W / 2, top + 2.3, 1.1, "#141a2c"),
+    hole: () => hole(W / 2, top + 4), holeL: () => hole(9, top + 4.4, 2.1), holeR: () => hole(W - 8.4, 7.7, 2.35),
+    pillR: () => phBox(W - 15.6, 5.4, 11, 4.7, 2.35, "#030406") + phDot(W - 12.6, 7.75, 1.05, "#10141f", 'stroke="#262b36" stroke-width=".15"') + phDot(W - 7.6, 7.75, .9, "#10141f"),
+    bookR: () => hole(W - (/Fold ?2/.test(name) ? 24 : 16), side + 4.6), book: () => "",
+  }[face];
+  // Turned a little to the left: the side of the phone shows on the right and at the bottom, with the buttons on it
+  const slab = (sw3) => [[1.9, .62], [1.55, .4], [1.2, .16], [.85, .02], [.5, .2], [.2, .42]].map(([d, dim]) => phBox(d, d * .5, sw3, h, corner, phMix(base, "#000000", dim))).join("") + `<path d="M${sw3 + 1.1} ${corner}V${h - corner}" stroke="#fff" stroke-opacity="${frame === "pl" ? .16 : .38}" stroke-width=".35"/>`;
+  const key = (y, l) => phBox(sideW + .55, y + .4, .95, l, .45, phMix(base, "#000000", .3)) + phBox(sideW + .6, y + .5, .4, l - .3, .2, phMix(base, "#ffffff", .35));
+  const keysOn = (...list) => list.map(([y, l]) => key(h * y, l)).join(""), sideW = W;
+  const keys = book ? keysOn([.2, h * .1], [.34, h * .07]) : apple ? keysOn([.26, 16]) + (/iPhone (1[67]|18|Air)/.test(name) && !/16e|17e/.test(name) ? key(h * .62, 11) : "")
+    : /^(s[789]|s10|n[89])/.test(camera) ? keysOn([.178, 9.7]) : kind === "p" || kind === "o" ? keysOn([.25, 9.4], [.36, 19]) : keysOn([.2, 20], [.36, 11]);
+  const rim = finish === "curve" || finish === "aura" ? .5 : .95, black = homely && phBright(color) > .55 ? "#f6f5f3" : "#050608";
+  const screen = slab(W) + keys + phBox(0, 0, W, h, R, `url(#${id}f)`) + phBox(.2, .2, W - .4, h - .4, R - .2, "none", 'stroke="url(#phEdge)" stroke-width=".4"') + phBox(rim, rim, W - rim * 2, h - rim * 2, Math.max(1, R - rim), black)
+    + (homely ? phBox(sx - .4, top - .4, sw + .8, sh + .8, .6, "#050608") : "")
+    + `<clipPath id="${id}s">${phBox(sx, top, sw, sh, sr, "#000")}</clipPath><g clip-path="url(#${id}s)"><svg x="${sx}" y="${top}" width="${sw}" height="${sh}"><use href="#phw-${wall}"/></svg></g>`
+    + phBox(sx, top, sw, sh, sr, curved ? "url(#phBend)" : "url(#phGlassy)", curved ? "" : 'fill-opacity=".6"')
+    + (book ? phBox(W / 2 - 3, top, 6, sh, 0, "url(#phMetal)", 'fill-opacity=".55"') : flip ? phBox(sx, h / 2 - 1.4, sw, 2.8, 0, "#000", 'fill-opacity=".1"') : "")
+    + cut() + (homely || +(wall.slice(1)) < (apple ? 11 : 10) ? "" : phBox(W / 2 - sw * .17, h - chin - 2.7, sw * .34, 1, .5, "#fff", 'fill-opacity=".85"'));
+
+  // Both parts on a picture of 84 by 114, at the same scale for every phone; the open ones are a little smaller
+  const scale = book ? .5 : .625, step = book ? 0 : Math.min(58.6, 129.6 - w), shade = (sw2) => phTimes(6, i => phBox(-(4.2 - i * .7), .6 + i * .2, sw2 + (4.2 - i * .7) * 2 - 1, h + 2.6 - i * .35, corner + 4.2 - i * .7, "#000", 'fill-opacity=".075"'));
+  const drop = book ? Math.min(224 - h, 62) : 0, across = book ? Math.max(0, 165 - W) : step, wide = (book ? Math.max(W + across, w) : w + step) * scale, tall = (h + (book ? drop : 3.2)) * scale;
+  const place = book ? `<g>${slab(w)}${back}</g><g transform="translate(${across} ${drop})">${shade(W)}${screen}</g>`
+    : turned ? `<g>${screen}</g><g transform="translate(${step} 3.2)">${shade(w)}${slab(w)}${back}</g>` : `<g transform="translate(0 3.2)">${slab(w)}${back}</g><g transform="translate(${step} 0)">${shade(w)}${screen}</g>`;
+  return `<svg class="phone-pic" viewBox="0 0 84 114" aria-hidden="true">${defs}</defs><g transform="translate(${((84 - wide) / 2).toFixed(2)} ${((114 - tall) / 2).toFixed(2)}) scale(${scale})">${place}</g></svg>`;
 }
 
-// Every phone the program knows by name, drawn when the Guide is first opened
+// Every phone in the gallery of the Guide, drawn when it is first opened
 const PHONE_FAMILIES = {
-  "iPhone": "5s,6,6 Plus,6s,6s Plus,SE (1st gen),7,7 Plus,8,8 Plus,X,XR,XS,XS Max,11,11 Pro,11 Pro Max,SE (2nd gen),12 mini,12,12 Pro,12 Pro Max,13 mini,13,13 Pro,13 Pro Max,SE (3rd gen),14,14 Plus,14 Pro,14 Pro Max,15,15 Plus,15 Pro,15 Pro Max,16e,16,16 Plus,16 Pro,16 Pro Max,17,17 Pro,17 Pro Max,Air",
-  "Galaxy S": "S7,S7 edge,S8,S8+,S9,S9+,S10e,S10,S10+,S10 5G,S20 FE,S20,S20+,S20 Ultra 5G,S21 FE 5G,S21 5G,S21+ 5G,S21 Ultra 5G,S22,S22+,S22 Ultra,S23 FE,S23,S23+,S23 Ultra,S24 FE,S24,S24+,S24 Ultra,S25 FE,S25,S25+,S25 Edge,S25 Ultra",
+  "iPhone": "5s,6,6 Plus,6s,6s Plus,SE (1st gen),7,7 Plus,8,8 Plus,X,XR,XS,XS Max,11,11 Pro,11 Pro Max,SE (2nd gen),12 mini,12,12 Pro,12 Pro Max,13 mini,13,13 Pro,13 Pro Max,SE (3rd gen),14,14 Plus,14 Pro,14 Pro Max,15,15 Plus,15 Pro,15 Pro Max,16e,16,16 Plus,16 Pro,16 Pro Max,17e,17,17 Pro,17 Pro Max,Air,18 Pro,18 Pro Max,Duo",
+  "Galaxy S": "S7,S7 edge,S8,S8+,S9,S9+,S10e,S10,S10+,S10 5G,S20 FE,S20,S20+,S20 Ultra 5G,S21 FE 5G,S21 5G,S21+ 5G,S21 Ultra 5G,S22,S22+,S22 Ultra,S23 FE,S23,S23+,S23 Ultra,S24 FE,S24,S24+,S24 Ultra,S25 FE,S25,S25+,S25 Edge,S25 Ultra,S26 FE,S26,S26+,S26 Ultra",
   "Galaxy Note": "Note8,Note9,Note10,Note10+,Note20,Note20 Ultra",
-  "Galaxy Z": "Z Flip,Z Flip3,Z Flip4,Z Flip5,Z Flip6,Z Flip7,Z Fold2,Z Fold3,Z Fold4,Z Fold5,Z Fold6,Z Fold7",
-  "Galaxy A": "A05,A06,A13,A14,A15,A16,A23,A25 5G,A26 5G,A32 5G,A33 5G,A34 5G,A35 5G,A36 5G,A51,A52 5G,A53 5G,A54 5G,A55 5G,A56 5G,A71,A72,A73 5G",
-  "Pixel": "4a,4a (5G),5,5a,6a,6,6 Pro,7a,7,7 Pro,8a,8,8 Pro,9a,9,9 Pro,9 Pro XL,10,10 Pro,10 Pro XL,Fold,9 Pro Fold,10 Pro Fold",
+  "Galaxy Z": "Z Flip,Z Flip3,Z Flip4,Z Flip5,Z Flip6,Z Flip7,Z Flip8,Z Fold2,Z Fold3,Z Fold4,Z Fold5,Z Fold6,Z Fold7,Z Fold8,Z Fold8 Ultra",
+  "Galaxy A": "A05,A06,A07,A13,A14,A15,A16,A17,A23,A25 5G,A26 5G,A27 5G,A32 5G,A33 5G,A34 5G,A35 5G,A36 5G,A37 5G,A51,A52 5G,A53 5G,A54 5G,A55 5G,A56 5G,A57 5G,A71,A72,A73 5G",
+  "Pixel": "4a,4a (5G),5,5a,6a,6,6 Pro,7a,7,7 Pro,8a,8,8 Pro,9a,9,9 Pro,9 Pro XL,10a,10,10 Pro,10 Pro XL,11,11 Pro,11 Pro XL,Fold,9 Pro Fold,10 Pro Fold,11 Pro Fold",
+  "Motorola": "Moto G,Moto G Play,Moto G Power,Moto G Stylus,Edge,Razr,Razr+",
+  "OnePlus": "8,8T,9,10 Pro,11,12,13,15,Nord N30",
 };
