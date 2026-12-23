@@ -2085,28 +2085,18 @@ async fn off_thread(work: impl FnOnce() -> Result<Value, String> + Send + 'stati
 
 #[tauri::command]
 async fn restore_check() -> Value {
-    off_thread(|| {
-        if restore::running() {
-            return Err("An iPhone is being restored.".into());
-        }
-        restore::choose(None);
-        let target = restore::target()?;
-        let shown = target.payload();
-        restore::choose(Some(target));
-        Ok(shown)
-    })
-    .await
+    off_thread(restore::check).await
 }
 
 #[tauri::command]
-async fn restore_latest() -> Value {
-    off_thread(|| restore::latest(&restore::chosen()?)).await
+async fn restore_latest(id: String) -> Value {
+    off_thread(move || restore::latest(&restore::shown(&id)?)).await
 }
 
 #[tauri::command]
-async fn restore_download(app: AppHandle) -> Value {
+async fn restore_download(app: AppHandle, id: String) -> Value {
     off_thread(move || {
-        restore::download(&restore::chosen()?, &mut |v| emit_ui(&app, "restoreStep", vec![v]))?;
+        restore::download(&restore::shown(&id)?, &|v| emit_ui(&app, "restoreStep", vec![restore::about(&id, v)]))?;
         Ok(Value::Null)
     })
     .await
@@ -2118,17 +2108,17 @@ fn restore_stop_download() {
 }
 
 #[tauri::command]
-async fn restore_start(app: AppHandle, id: String, choice: restore::Choice, confirmed: bool) -> Value {
+async fn restore_start(app: AppHandle, ids: Vec<String>, choice: restore::Choice, confirmed: bool) -> Value {
     off_thread(move || {
-        restore::flash(&id, choice, confirmed, &mut |v| emit_ui(&app, "restoreStep", vec![v]))?;
+        restore::flash(&ids, choice, confirmed, &|v| emit_ui(&app, "restoreStep", vec![v]))?;
         Ok(Value::Null)
     })
     .await
 }
 
 #[tauri::command]
-async fn restore_exit() -> Value {
-    off_thread(|| restore::exit_recovery().map(|_| Value::Null)).await
+async fn restore_exit(id: String) -> Value {
+    off_thread(move || restore::exit_recovery(&id).map(|_| Value::Null)).await
 }
 
 #[tauri::command]

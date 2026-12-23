@@ -16,6 +16,7 @@ fn phone() -> Target {
         chip: 0x8015,
         board: 0x0A,
         serial: Some("TESTSERIAL12".into()),
+        imei: Some("000000000000000".into()),
         udid: Some("test".into()),
         ios: Some("16.7.16".into()),
         battery: Some(80),
@@ -50,6 +51,73 @@ fn unsafe_phones_are_refused() {
     assert!(no(Target { model: "iPhone15,4".into(), chip: 0x8120, board: 0x08, ..phone() }, Choice::Erase));
     assert!(no(Target { model: "iPhone12,1".into(), ..phone() }, Choice::Erase));
     assert!(!no(Target { find_my: Some(true), ..phone() }, Choice::Update));
+}
+
+#[test]
+fn an_iphone_6s_works_with_either_of_its_chips() {
+    let six = |chip| Target { model: "iPhone8,1".into(), chip, board: 0x04, ..phone() };
+    for chip in [0x8000, 0x8003] {
+        assert!(allowed(&six(chip), ID, Choice::Erase, true).is_ok());
+        assert_eq!(model_of(chip, 0x04), Some("iPhone8,1"));
+        assert_eq!(model_of(chip, 0x06), Some("iPhone8,2"));
+    }
+    // The first iPhone SE has the same chips on another board
+    assert!(allowed(&Target { model: "iPhone8,4".into(), board: 0x02, ..six(0x8003) }, ID, Choice::Erase, true).is_err());
+
+    // Both chips are in one iOS file, and each phone gets the part for its own
+    let made_for = |chip: &str| {
+        let mut id = build_identity(Choice::Erase, "Customer Erase Install (IPSW)").into_dictionary().unwrap();
+        id.insert("ApChipID".into(), chip.into());
+        id.insert("ApBoardID".into(), "0x04".into());
+        id
+    };
+    let file = manifest(vec![made_for("0x8000").into(), made_for("0x8003").into()]);
+    for (chip, name) in [(0x8000, "0x8000"), (0x8003, "0x8003")] {
+        let job = Job { chip, board: 0x04, ..job(&format!("six-{name}"), Choice::Erase) };
+        let part = identity(&file, &job).unwrap();
+        assert_eq!(part.get("ApChipID").and_then(|v| v.as_string()), Some(name));
+        std::fs::remove_file(&job.file).unwrap();
+    }
+}
+
+#[test]
+fn only_the_picked_phones_are_flashed_and_all_or_none() {
+    let second = Target { ecid: ECID + 1, udid: Some("other".into()), ..phone() };
+    let third = Target { ecid: ECID + 2, find_my: Some(true), ..phone() };
+    let found = [phone(), second.clone(), third.clone()];
+    let try_with = |ids: &[&Target], choice, yes| {
+        let ids: Vec<String> = ids.iter().map(|t| t.id()).collect();
+        pick(&found, &ids, choice, yes)
+    };
+    assert_eq!(try_with(&[&second], Choice::Erase, true).unwrap(), [second.clone()]);
+    assert_eq!(try_with(&[&second], Choice::Update, false).unwrap(), [second.clone()]);
+    assert_eq!(try_with(&[&second, &phone()], Choice::Erase, true).unwrap(), [second.clone(), phone()]);
+    assert!(try_with(&[&second, &phone()], Choice::Erase, false).is_err());
+    // One phone at a time with its data
+    assert!(try_with(&[&second, &phone()], Choice::Update, true).is_err());
+    // One that may not be erased stops both
+    assert!(try_with(&[&phone(), &third], Choice::Erase, true).unwrap_err().contains("Find My"));
+    assert!(try_with(&[], Choice::Erase, true).is_err());
+    assert!(try_with(&[&second, &second], Choice::Erase, true).is_err());
+    assert!(try_with(&[&phone(), &second, &third], Choice::Erase, true).unwrap_err().contains("at a time"));
+    let gone = Target { ecid: ECID + 9, ..phone() };
+    assert!(try_with(&[&phone(), &gone], Choice::Erase, true).unwrap_err().contains("not connected"));
+    // The same number twice cannot be told apart
+    assert!(pick(&[phone(), phone()], &[phone().id()], Choice::Erase, true).is_err());
+}
+
+#[test]
+fn one_phone_is_never_restored_twice_at_the_same_time() {
+    let folder = std::env::temp_dir().join(format!("sbr-hold-{}", std::process::id()));
+    let first = hold(&folder, ECID).unwrap();
+    assert!(hold(&folder, ECID).is_none());
+    let second = hold(&folder, ECID + 1).unwrap();
+    drop(first);
+    // Still busy until the last one is done
+    assert!(locked(&folder.join("restore.lock")));
+    drop(second);
+    assert!(!locked(&folder.join("restore.lock")));
+    std::fs::remove_dir_all(folder).unwrap();
 }
 
 // ---------------------------------------------------------------- a small iOS file
@@ -278,6 +346,7 @@ struct Fake {
     fail_at: Option<&'static str>,
     refuse: bool,
     mux: UsbmuxdAddr,
+    turn: PathBuf,
 }
 
 impl Fake {
@@ -289,6 +358,7 @@ impl Fake {
             fail_at: None,
             refuse: false,
             mux: UsbmuxdAddr::TcpSocket(([127, 0, 0, 1], mux).into()),
+            turn: turn_path(),
         }
     }
 
@@ -331,21 +401,36 @@ impl Reach for Fake {
         self.mux.clone()
     }
 
+    fn turn_file(&self) -> Result<PathBuf, String> {
+        Ok(self.turn.clone())
+    }
+
     fn pause(&self) -> Duration {
         Duration::from_millis(10)
     }
 }
 
+/// A new one each time, so tests do not wait for each other
+fn turn_path() -> PathBuf {
+    static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+    let n = NEXT.fetch_add(1, Ordering::Relaxed);
+    std::env::temp_dir().join(format!("sbr-turn-{}-{n}.lock", std::process::id()))
+}
+
 fn run(job: &Job, reach: &Fake) -> (Result<(), String>, Stage, Vec<Value>) {
-    let (mut stage, seen) = (Stage::Untouched, Mutex::new(Vec::new()));
+    let (mut stage, mut turn, seen) = (Stage::Untouched, None, Mutex::new(Vec::new()));
     let say = |v: Value| seen.lock().unwrap().push(v);
     let result = tokio::runtime::Builder::new_multi_thread()
         .worker_threads(2)
         .enable_all()
         .build()
         .unwrap()
-        .block_on(restore(job, reach, &mut stage, &say));
+        .block_on(restore(job, reach, &mut stage, &mut turn, &say));
+    // Kept only while the phone may still have to be started normally again
+    assert_eq!(turn.is_some(), stage == Stage::Recovery);
+    drop(turn);
     let _ = std::fs::remove_file(&job.file);
+    let _ = std::fs::remove_file(&reach.turn);
     (result, stage, seen.into_inner().unwrap())
 }
 
@@ -388,23 +473,25 @@ fn dict<const N: usize>(items: [(&str, plist::Value); N]) -> Dictionary {
     items.into_iter().map(|(k, v)| (k.to_string(), v)).collect()
 }
 
-/// Stands in for Apple's service with two phones in the installer. Only the
-/// second one is the right one. `ending` is what it reports after "installing".
+/// Stands in for Apple's service. Phone 3 is there from the start, busy with its own
+/// restore. After the first look, two more phones in the installer appear. Only
+/// the second one is the right one. `ending` is what it reports after "installing".
 fn installer(ending: Option<Dictionary>) -> (u16, Log) {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let port = listener.local_addr().unwrap().port();
     let log = Log::default();
     let told = log.clone();
+    let looks = Arc::new(std::sync::atomic::AtomicUsize::new(0));
     std::thread::spawn(move || {
         for s in listener.incoming().flatten() {
-            let (ending, told) = (ending.clone(), told.clone());
-            std::thread::spawn(move || serve(s, ending, told));
+            let (ending, told, looks) = (ending.clone(), told.clone(), looks.clone());
+            std::thread::spawn(move || serve(s, ending, told, &looks));
         }
     });
     (port, log)
 }
 
-fn serve(mut s: TcpStream, ending: Option<Dictionary>, told: Log) {
+fn serve(mut s: TcpStream, ending: Option<Dictionary>, told: Log, looks: &std::sync::atomic::AtomicUsize) {
     let device = loop {
         let Some((tag, ask)) = read_mux(&mut s) else { return };
         if ask.get("MessageType").and_then(|v| v.as_string()) == Some("ListDevices") {
@@ -416,10 +503,15 @@ fn serve(mut s: TcpStream, ending: Option<Dictionary>, told: Log) {
                 ]);
                 plist::Value::Dictionary(dict([("DeviceID", id.into()), ("Properties", props.into())]))
             };
-            write_mux(&mut s, tag, dict([("DeviceList", vec![entry(1), entry(2)].into())]));
+            let first = looks.fetch_add(1, Ordering::SeqCst) == 0;
+            let list = if first { vec![entry(3)] } else { vec![entry(3), entry(1), entry(2)] };
+            write_mux(&mut s, tag, dict([("DeviceList", list.into())]));
             continue;
         }
         let id = ask.get("DeviceID").and_then(|v| v.as_unsigned_integer()).unwrap();
+        if id == 3 {
+            told.lock().unwrap().push("disturbed 3".into());
+        }
         let port = ask.get("PortNumber").and_then(|v| v.as_unsigned_integer()).unwrap() as u16;
         let open = port.to_be() == 62078;
         write_mux(&mut s, tag, dict([("Number", if open { 0u64 } else { 3 }.into())]));
@@ -495,6 +587,22 @@ fn a_whole_restore_reaches_only_the_chosen_phone() {
     ];
     assert_eq!(reach.told(), wanted);
     assert!(seen.iter().any(|v| v["text"] == "Installing iOS" && v["percent"] == 40));
+}
+
+#[test]
+fn a_second_phone_waits_for_its_turn_before_it_is_touched() {
+    let (port, _) = installer(good_ending());
+    let reach = Fake::new(&[0x1281, 0x1281], port);
+    let other = std::fs::File::create(&reach.turn).unwrap();
+    other.try_lock().unwrap();
+    let log = reach.log.clone();
+    let restoring = std::thread::spawn(move || run(&job("turn", Choice::Erase), &reach));
+    std::thread::sleep(Duration::from_millis(1500));
+    assert!(log.lock().unwrap().is_empty());
+    drop(other);
+    let (result, stage, seen) = restoring.join().unwrap();
+    assert_eq!((result, stage), (Ok(()), Stage::Installing));
+    assert!(seen.iter().any(|v| v["text"].as_str().is_some_and(|t| t.starts_with("Waiting for the other"))));
 }
 
 #[test]

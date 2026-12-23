@@ -536,9 +536,11 @@ pub fn poll_live(udid: &str) -> Option<LiveSample> {
 
 // ---------------------------------------------------------------- for a restore
 
-/// iPhones and other Apple devices in normal use: (ID, ready to be read)
+/// iPhones in normal use: (ID, ready to be read)
 pub fn connected() -> Vec<(String, bool)> {
-    lock(&REGISTRY).phones.iter().map(|p| (p.udid.clone(), p.link == Link::Ready)).collect()
+    let reg = lock(&REGISTRY);
+    let phones = reg.phones.iter().filter(|p| p.link != Link::NotAPhone);
+    phones.map(|p| (p.udid.clone(), p.link == Link::Ready)).collect()
 }
 
 /// What has to be known about an iPhone before it is restored
@@ -549,6 +551,7 @@ pub struct Facts {
     pub chip: u64,
     pub board: u64,
     pub serial: String,
+    pub imei: Option<String>,
     pub ios: Option<String>,
     pub battery: Option<i64>,
     pub find_my: Option<bool>,
@@ -570,6 +573,7 @@ pub fn facts(udid: &str) -> Result<Facts, String> {
                 Err(_) => None,
             };
             let (model, ios) = (text("ProductType").await, text("ProductVersion").await);
+            let imei = text("InternationalMobileEquipmentIdentity").await;
             let battery = ld.get_value(Some("BatteryCurrentCapacity"), Some("com.apple.mobile.battery")).await;
             let find_my = ld.get_value(Some("IsAssociated"), Some("com.apple.fmip")).await;
             Ok(Facts {
@@ -579,6 +583,7 @@ pub fn facts(udid: &str) -> Result<Facts, String> {
                 chip: number(&mut ld, "ChipID").await?,
                 board: number(&mut ld, "BoardId").await?,
                 serial,
+                imei: imei.filter(|i| !i.is_empty()),
                 ios,
                 battery: battery.ok().and_then(|v| v.as_unsigned_integer()).map(|v| v as i64),
                 find_my: find_my.ok().and_then(|v| v.as_boolean()),
@@ -609,11 +614,7 @@ pub async fn open_trusted(udid: &str, record: &[u8]) -> Result<Trusted, String> 
     let open = async {
         let record = PairingFile::from_bytes(record)?;
         let devices = usb_devices().await?;
-        let dev = match devices.as_slice() {
-            [one] if one.udid == udid => one,
-            [] => return Err(Fail::Gone),
-            _ => return Err(Fail::Other("a different or a second Apple device is connected".into())),
-        };
+        let dev = devices.iter().find(|d| d.udid == udid).ok_or(Fail::Gone)?;
         let prov = dev.to_provider(service(), LABEL);
         lock(&TRUSTED).insert(udid.to_string(), record);
         let (lockdown, record, _) = open_session(&prov).await?;
@@ -626,12 +627,12 @@ pub async fn open_trusted(udid: &str, record: &[u8]) -> Result<Trusted, String> 
 }
 
 impl Trusted {
-    /// Makes sure this is still the chosen phone, and nothing was plugged in or out.
+    /// Makes sure this is the chosen phone. It is asked over the connection that is
+    /// used afterwards, so other phones on the PC cannot be mixed up with it.
     pub async fn must_be(&mut self, ecid: u64, model: &str) -> Result<(), String> {
         let found = number(&mut self.lockdown, "UniqueChipID").await.map_err(|e| e.message())?;
         let kind = self.lockdown.get_value(Some("ProductType"), None).await;
-        let only = usb_devices().await.map_err(|e| e.message())?.len() == 1;
-        if found == ecid && only && kind.is_ok_and(|v| v.as_string() == Some(model)) {
+        if found == ecid && kind.is_ok_and(|v| v.as_string() == Some(model)) {
             Ok(())
         } else {
             Err("A different iPhone is connected than the one chosen. Nothing was changed.".into())

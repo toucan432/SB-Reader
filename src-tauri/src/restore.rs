@@ -7,6 +7,9 @@
 //! 2. `Recovery`: the phone is in recovery mode. Its data is still there and the
 //!    phone is started normally again if anything goes wrong.
 //! 3. `Installing`: iOS is being written. From here it has to finish.
+//!
+//! Every phone has its own worker, which knows its phone by the chip's number
+//! (ECID). Workers take turns with stage 2, see `Turn`.
 
 use crate::apple::{self, Facts};
 use crate::firmware::{self, Release, Signing};
@@ -21,7 +24,7 @@ use idevice::restore::{
     RestoreContext, RestoreOptions, RestoreProgressEvent, RestoredClient,
 };
 use idevice::tss::{extract_img4_ticket, TSSRequest};
-use idevice::usbmuxd::UsbmuxdAddr;
+use idevice::usbmuxd::{Connection, UsbmuxdAddr};
 use idevice::{Idevice, IdeviceError, IdeviceService};
 use plist::Dictionary;
 use serde::{Deserialize, Serialize};
@@ -39,6 +42,8 @@ use tokio::io::{AsyncReadExt, AsyncSeekExt, BufReader};
 pub const WORKER_ARG: &str = "--restore-worker";
 const LABEL: &str = "SB-Reader";
 const MIN_BATTERY: i64 = 30;
+/// iPhones that can be flashed at the same time
+pub const MAX_PHONES: usize = 2;
 /// Some steps are silent for minutes, none for this long
 const SILENCE: Duration = Duration::from_secs(30 * 60);
 const BOOT_ARGS: &str = "rd=md0 nand-enable-reformat=1 -progress -restore";
@@ -70,10 +75,15 @@ impl Choice {
 
 // ---------------------------------------------------------------- models
 
-/// Chip, board and model of the iPhones that can be restored: iPhone 8 to
-/// iPhone 14 and 14 Plus. Apple's signing server gave no clear answer for newer
-/// chips, and the restore library has no record of working with older ones.
+/// Chip, board and model of the iPhones that can be restored: iPhone 6s and 6s
+/// Plus, and iPhone 8 to iPhone 14 and 14 Plus. Apple's signing server gave no
+/// clear answer for newer chips. The 6s was made with two chips, and each has its
+/// own part in the iOS file.
 const MODELS: &[(u64, u64, &str)] = &[
+    (0x8000, 0x04, "iPhone8,1"),
+    (0x8003, 0x04, "iPhone8,1"),
+    (0x8000, 0x06, "iPhone8,2"),
+    (0x8003, 0x06, "iPhone8,2"),
     (0x8015, 0x02, "iPhone10,1"),
     (0x8015, 0x0A, "iPhone10,4"),
     (0x8015, 0x04, "iPhone10,2"),
@@ -105,6 +115,11 @@ fn model_of(chip: u64, board: u64) -> Option<&'static str> {
     MODELS.iter().find(|m| (m.0, m.1) == (chip, board)).map(|m| m.2)
 }
 
+/// The iPhone 6s has a Home button that is a real button, so it restarts another way
+fn has_home_button(chip: u64) -> bool {
+    matches!(chip, 0x8000 | 0x8003)
+}
+
 // ---------------------------------------------------------------- what is plugged in
 
 #[derive(Debug, Clone, Copy, PartialEq, Serialize)]
@@ -115,7 +130,7 @@ pub enum Mode {
     Dfu,
 }
 
-/// The one iPhone a restore would act on.
+/// An iPhone a restore can act on.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Target {
     pub mode: Mode,
@@ -124,6 +139,8 @@ pub struct Target {
     pub chip: u64,
     pub board: u64,
     pub serial: Option<String>,
+    /// Only told by a phone that is switched on normally
+    pub imei: Option<String>,
     pub udid: Option<String>,
     pub ios: Option<String>,
     pub battery: Option<i64>,
@@ -138,12 +155,18 @@ impl Target {
         (serial.len() >= 4).then(|| serial[serial.len() - 4..].iter().collect())
     }
 
+    /// What the page calls this phone
+    pub fn id(&self) -> String {
+        format!("{:016X}", self.ecid)
+    }
+
     pub fn payload(&self) -> Value {
         json!({
             "mode": self.mode,
             "name": apple::marketing_name(&self.model),
-            "id": format!("{:016X}", self.ecid),
+            "id": self.id(),
             "serial_end": self.serial_end(),
+            "imei": self.imei,
             "ios": self.ios,
             "battery": self.battery,
             "find_my": self.find_my,
@@ -155,7 +178,7 @@ impl Target {
     /// Why this phone cannot be restored now, if there is a reason.
     pub fn problem(&self, choice: Choice) -> Option<String> {
         if model_of(self.chip, self.board) != Some(self.model.as_str()) {
-            return Some("SB-Reader can restore the iPhone 8 to the iPhone 14 and 14 Plus for now.".into());
+            return Some("SB-Reader can restore the iPhone 6s and 6s Plus, and the iPhone 8 to the iPhone 14 and 14 Plus, for now.".into());
         }
         if choice == Choice::Update && self.mode != Mode::Normal {
             return Some(
@@ -180,36 +203,38 @@ impl Target {
     }
 }
 
-/// Exactly one iPhone has to be connected, so the wrong one can never be picked.
-pub fn target() -> Result<Target, String> {
-    let waiting = recovery_usb::list();
+/// Every iPhone that is plugged in, or what to do about one that cannot be read.
+pub fn targets() -> Vec<Result<Target, String>> {
     let normal = apple::connected();
-    match (normal.len(), waiting.len()) {
-        (0, 0) => Err("Plug in one iPhone with a cable.".into()),
-        (1, 0) => {
-            let (udid, ready) = &normal[0];
-            if !ready {
-                return Err(apple::hint(udid).1.to_string());
-            }
-            apple::facts(udid).map(from_facts)
-        }
-        (0, 1) => {
-            let w = waiting[0].clone();
-            Ok(Target {
-                mode: if w.dfu { Mode::Dfu } else { Mode::Recovery },
-                model: model_of(w.chip, w.board).unwrap_or_default().to_string(),
-                ecid: w.ecid,
-                chip: w.chip,
-                board: w.board,
-                serial: w.serial,
-                udid: None,
-                ios: None,
-                battery: None,
-                find_my: None,
+    // Reading takes a second or two each, so read them side by side
+    let mut all: Vec<_> = std::thread::scope(|s| {
+        let reads: Vec<_> = normal
+            .iter()
+            .map(|(udid, ready)| {
+                s.spawn(move || match ready {
+                    true => apple::facts(udid).map(from_facts),
+                    false => Err(apple::hint(udid).1.to_string()),
+                })
             })
-        }
-        _ => Err("More than one Apple device is connected. Leave only the iPhone you want to restore plugged in.".into()),
-    }
+            .collect();
+        reads.into_iter().map(|r| r.join().unwrap_or_else(|_| Err("The iPhone could not be read.".into()))).collect()
+    });
+    all.extend(recovery_usb::list().into_iter().map(|w| {
+        Ok(Target {
+            mode: if w.dfu { Mode::Dfu } else { Mode::Recovery },
+            model: model_of(w.chip, w.board).unwrap_or_default().to_string(),
+            ecid: w.ecid,
+            chip: w.chip,
+            board: w.board,
+            serial: w.serial,
+            imei: None,
+            udid: None,
+            ios: None,
+            battery: None,
+            find_my: None,
+        })
+    }));
+    all
 }
 
 fn from_facts(f: Facts) -> Target {
@@ -220,6 +245,7 @@ fn from_facts(f: Facts) -> Target {
         chip: f.chip,
         board: f.board,
         serial: (!f.serial.is_empty()).then_some(f.serial),
+        imei: f.imei,
         udid: Some(f.udid),
         ios: f.ios,
         battery: f.battery,
@@ -227,19 +253,29 @@ fn from_facts(f: Facts) -> Target {
     }
 }
 
-/// The last phone checked, so the download is for the phone on screen
-static CHOSEN: Mutex<Option<Target>> = Mutex::new(None);
+/// The phones on screen
+static SHOWN: Mutex<Vec<Target>> = Mutex::new(Vec::new());
 
-pub fn choose(target: Option<Target>) {
-    *CHOSEN.lock().unwrap_or_else(|e| e.into_inner()) = target;
+/// Looks at every phone again, for the page.
+pub fn check() -> Result<Value, String> {
+    if running() {
+        return Err("An iPhone is being restored.".into());
+    }
+    let found = targets();
+    let list: Vec<Value> = found
+        .iter()
+        .map(|f| match f {
+            Ok(t) => t.payload(),
+            Err(why) => json!({ "error": why }),
+        })
+        .collect();
+    *SHOWN.lock().unwrap_or_else(|e| e.into_inner()) = found.into_iter().flatten().collect();
+    Ok(json!({ "phones": list, "max": MAX_PHONES }))
 }
 
-pub fn chosen() -> Result<Target, String> {
-    CHOSEN
-        .lock()
-        .unwrap_or_else(|e| e.into_inner())
-        .clone()
-        .ok_or_else(|| "Check the iPhone first.".to_string())
+pub fn shown(id: &str) -> Result<Target, String> {
+    let shown = SHOWN.lock().unwrap_or_else(|e| e.into_inner());
+    shown.iter().find(|t| t.id() == id).cloned().ok_or_else(|| "Check the iPhone first.".to_string())
 }
 
 // ---------------------------------------------------------------- download
@@ -261,7 +297,7 @@ pub fn latest(target: &Target) -> Result<Value, String> {
     let folder = ios_folder()?;
     Ok(json!({
         "version": release.version,
-        "build": release.build,
+        "file": firmware::file_name(&release),
         "size": release.size,
         "have": firmware::progress_on_disk(&release, &folder),
         "free": firmware::free_space(&folder),
@@ -278,7 +314,7 @@ pub fn stop_download() {
 
 /// Fetches the newest iOS, or checks the file that is already there. Reports the
 /// text to show, and the percentage while downloading.
-pub fn download(target: &Target, say: &mut dyn FnMut(Value)) -> Result<(), String> {
+pub fn download(target: &Target, say: Say) -> Result<(), String> {
     if DOWNLOADING.swap(true, Ordering::SeqCst) {
         return Err("iOS is already being downloaded.".into());
     }
@@ -332,15 +368,18 @@ struct Job {
 
 static RUNNING: AtomicBool = AtomicBool::new(false);
 
-/// A restore is going on, also one started before the app was reopened. The
-/// phone must not be read meanwhile.
+/// A restore is going on, also one started before the app was reopened. No
+/// iPhone must be read meanwhile.
 pub fn running() -> bool {
     RUNNING.load(Ordering::Relaxed) || home().is_ok_and(|h| locked(&h.join("restore.lock")))
 }
 
+/// Whether anyone holds the file, alone or shared.
 fn locked(path: &Path) -> bool {
-    std::fs::File::open(path)
-        .is_ok_and(|f| matches!(f.try_lock_shared(), Err(std::fs::TryLockError::WouldBlock)))
+    // Two looks at the same moment would take each other for a restore
+    static LOOKING: Mutex<()> = Mutex::new(());
+    let _one = LOOKING.lock().unwrap_or_else(|e| e.into_inner());
+    std::fs::File::open(path).is_ok_and(|f| matches!(f.try_lock(), Err(std::fs::TryLockError::WouldBlock)))
 }
 
 struct Clear(&'static AtomicBool);
@@ -351,27 +390,87 @@ impl Drop for Clear {
     }
 }
 
-/// The Start Flash button: gets the newest iOS, then restores. The phone and the
-/// choice are checked before the download and again after it.
-pub fn flash(shown_id: &str, choice: Choice, confirmed: bool, say: &mut dyn FnMut(Value)) -> Result<(), String> {
+/// The Start Flash button: gets the newest iOS, then restores. The phones and the
+/// choice are checked before the download and again after it. If anything is wrong
+/// with one of them, none is started. Every message says which phone it is about.
+pub fn flash(ids: &[String], choice: Choice, confirmed: bool, say: Say) -> Result<(), String> {
     if running() {
         return Err("A restore is already running.".into());
     }
-    let phone = target()?;
-    allowed(&phone, shown_id, choice, confirmed)?;
-    download(&phone, say)?;
-    start(shown_id, choice, confirmed, say)
+    let phones = pick(&found_now(), ids, choice, confirmed)?;
+    let mut models: Vec<&str> = Vec::new();
+    for phone in &phones {
+        if !models.contains(&phone.model.as_str()) {
+            models.push(&phone.model);
+            download(phone, &|v| ids.iter().for_each(|id| say(about(id, v.clone()))))?;
+        }
+    }
+    start(ids, choice, confirmed, say)
 }
 
-/// Starts the restore and passes on what the worker reports. Returns when the
-/// worker has ended.
-fn start(shown_id: &str, choice: Choice, confirmed: bool, say: &mut dyn FnMut(Value)) -> Result<(), String> {
+/// Adds which phone a message is about
+pub fn about(id: &str, mut v: Value) -> Value {
+    v["id"] = id.into();
+    v
+}
+
+fn found_now() -> Vec<Target> {
+    targets().into_iter().flatten().collect()
+}
+
+/// The chosen phones, if every one of them is there and may be restored.
+fn pick(found: &[Target], ids: &[String], choice: Choice, confirmed: bool) -> Result<Vec<Target>, String> {
+    if ids.is_empty() {
+        return Err("Pick an iPhone first.".into());
+    }
+    if ids.len() > MAX_PHONES {
+        return Err(format!("SB-Reader can flash {MAX_PHONES} iPhones at a time for now."));
+    }
+    if ids.len() > 1 && choice == Choice::Update {
+        return Err("Keep data works with one iPhone at a time for now.".into());
+    }
+    let mut phones: Vec<Target> = Vec::new();
+    for id in ids {
+        let mut same = found.iter().filter(|t| t.id() == *id);
+        let (Some(phone), None) = (same.next(), same.next()) else {
+            return Err("An iPhone you picked is not connected any more. Look at the iPhones shown and press Start Flash again.".into());
+        };
+        if phones.iter().any(|p| p.ecid == phone.ecid) {
+            return Err("The same iPhone was picked twice.".into());
+        }
+        allowed(phone, id, choice, confirmed)?;
+        phones.push(phone.clone());
+    }
+    Ok(phones)
+}
+
+/// Starts a worker for every phone and passes on what they report. Returns when
+/// all of them have ended.
+fn start(ids: &[String], choice: Choice, confirmed: bool, say: Say) -> Result<(), String> {
     if running() || RUNNING.swap(true, Ordering::SeqCst) {
         return Err("A restore is already running.".into());
     }
     let _clear = Clear(&RUNNING);
-    let target = target()?;
-    allowed(&target, shown_id, choice, confirmed)?;
+    // Everything that can go wrong for one phone comes before the first start
+    let jobs: Vec<Job> = pick(&found_now(), ids, choice, confirmed)?
+        .into_iter()
+        .map(|t| prepare(t, choice))
+        .collect::<Result<_, _>>()?;
+    std::thread::scope(|s| {
+        for job in &jobs {
+            s.spawn(move || {
+                let id = format!("{:016X}", job.ecid);
+                if let Err(why) = work(job, &|v| say(about(&id, v))) {
+                    let stage = Stage::Untouched;
+                    say(about(&id, json!({ "end": "failed", "stage": stage, "text": why, "next": stage.next() })));
+                }
+            });
+        }
+    });
+    Ok(())
+}
+
+fn prepare(target: Target, choice: Choice) -> Result<Job, String> {
     let release = firmware::newest(&target.model).map_err(|e| e.to_string())?;
     let file = ios_folder()?.join(firmware::file_name(&release));
     if !file.is_file() {
@@ -381,7 +480,7 @@ fn start(shown_id: &str, choice: Choice, confirmed: bool, say: &mut dyn FnMut(Va
         Some(udid) => Some(apple::trust_record(udid)?),
         None => None,
     };
-    let job = Job {
+    Ok(Job {
         choice,
         release,
         file,
@@ -391,7 +490,12 @@ fn start(shown_id: &str, choice: Choice, confirmed: bool, say: &mut dyn FnMut(Va
         board: target.board,
         udid: target.udid,
         trust,
-    };
+    })
+}
+
+/// Runs one worker to its end. An error means it was never started.
+fn work(job: &Job, say: Say) -> Result<(), String> {
+    let line = serde_json::to_string(job).map_err(|e| e.to_string())?;
     let mut worker = Command::new(std::env::current_exe().map_err(|e| e.to_string())?);
     worker.arg(WORKER_ARG).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null());
     #[cfg(windows)]
@@ -402,8 +506,8 @@ fn start(shown_id: &str, choice: Choice, confirmed: bool, say: &mut dyn FnMut(Va
     }
     let mut worker = worker.spawn().map_err(|e| format!("The restore could not be started. ({e})"))?;
     if let Some(mut pipe) = worker.stdin.take() {
-        let line = serde_json::to_string(&job).map_err(|e| e.to_string())?;
-        writeln!(pipe, "{line}").map_err(|e| e.to_string())?;
+        // Without a job the worker ends by itself, which is noticed below
+        let _ = writeln!(pipe, "{line}");
     }
     let (mut ended, mut stage) = (false, Stage::Untouched);
     if let Some(out) = worker.stdout.take() {
@@ -478,20 +582,16 @@ pub fn worker() {
         let mut out = std::io::stdout().lock();
         let _ = writeln!(out, "{v}").and_then(|_| out.flush());
     };
-    let guard = home().ok().and_then(|h| {
-        std::fs::create_dir_all(&h).ok()?;
-        std::fs::File::create(h.join("restore.lock")).ok()
-    });
-    if !guard.as_ref().is_some_and(|f| f.try_lock().is_ok()) {
-        say(json!({ "end": "failed", "stage": Stage::Untouched, "text": "Another restore is running.", "next": Stage::Untouched.next() }));
+    let Some(_held) = home().ok().and_then(|h| hold(&h, job.ecid)) else {
+        say(json!({ "end": "failed", "stage": Stage::Untouched, "text": "This iPhone is already being restored.", "next": Stage::Untouched.next() }));
         return;
-    }
+    };
     stay_awake();
     let Ok(runtime) = tokio::runtime::Builder::new_multi_thread().worker_threads(2).enable_all().build() else {
         return;
     };
-    let mut stage = Stage::Untouched;
-    let result = runtime.block_on(restore(&job, &Real, &mut stage, &say));
+    let (mut stage, mut turn) = (Stage::Untouched, None);
+    let result = runtime.block_on(restore(&job, &Real, &mut stage, &mut turn, &say));
     match result {
         Ok(()) => say(json!({ "end": "done", "stage": stage, "text": format!("iOS {} is installed.", job.release.version) })),
         Err(why) => {
@@ -502,6 +602,39 @@ pub fn worker() {
             say(json!({ "end": "failed", "stage": stage, "text": why, "next": next }));
         }
     }
+}
+
+/// Says that a restore is going on, and that this phone is taken. None if another
+/// worker already has the phone. Ends with the process, however it ends.
+fn hold(folder: &Path, ecid: u64) -> Option<[std::fs::File; 2]> {
+    use std::hash::{DefaultHasher, Hash, Hasher};
+    std::fs::create_dir_all(folder).ok()?;
+    let mut name = DefaultHasher::new();
+    ecid.hash(&mut name);
+    let phone = std::fs::File::create(folder.join(format!("restore-{:016x}.lock", name.finish()))).ok()?;
+    phone.try_lock().ok()?;
+    let any = std::fs::File::create(folder.join("restore.lock")).ok()?;
+    any.lock_shared().ok()?;
+    Some([phone, any])
+}
+
+/// Held from before a phone goes into recovery mode until its installer runs, or
+/// until it was started normally again. To find its phone in these modes a worker
+/// has to ask every phone who it is, and that must not happen while another worker
+/// is sending files. The long part, installing, needs no turn.
+type Turn = std::fs::File;
+
+async fn take_turn(path: PathBuf, say: Say<'_>) -> Result<Turn, String> {
+    let failed = |e: std::io::Error| format!("The restore could not be started. ({e})");
+    let file = std::fs::File::create(path).map_err(failed)?;
+    if file.try_lock().is_ok() {
+        return Ok(file);
+    }
+    step(say, Stage::Untouched, "Waiting for the other iPhone to start installing", None);
+    tokio::task::spawn_blocking(move || file.lock().map(|_| file))
+        .await
+        .map_err(|e| e.to_string())?
+        .map_err(failed)
 }
 
 #[cfg(windows)]
@@ -530,6 +663,9 @@ trait Reach: Sync {
     ) -> Pin<Box<dyn Future<Output = Result<Vec<u8>, String>> + Send + 'a>>;
     fn mux(&self) -> UsbmuxdAddr {
         UsbmuxdAddr::default()
+    }
+    fn turn_file(&self) -> Result<PathBuf, String> {
+        Ok(home()?.join("restore-turn.lock"))
     }
     /// Time the phone needs to restart
     fn pause(&self) -> Duration {
@@ -722,7 +858,51 @@ impl FdrConnector for Ports {
     }
 }
 
-async fn restore(job: &Job, reach: &impl Reach, stage: &mut Stage, say: Say<'_>) -> Result<(), String> {
+/// The phones Apple's service lists now, by the number it gave them.
+async fn listed(addr: &UsbmuxdAddr) -> Vec<u32> {
+    let Ok(mut mux) = addr.connect(1).await else {
+        return Vec::new();
+    };
+    let devices = mux.get_devices().await.unwrap_or_default();
+    devices.into_iter().filter(|d| d.connection_type == Connection::Usb).map(|d| d.device_id).collect()
+}
+
+/// Waits for the installer on the phone with this ECID. Phones in `others` were
+/// there before it and may be installing themselves, so they are not spoken to.
+async fn find_installer(
+    addr: &UsbmuxdAddr,
+    ecid: u64,
+    others: &[u32],
+    wait: Duration,
+) -> Option<(RestoredClient, u32)> {
+    let end = tokio::time::Instant::now() + wait;
+    while tokio::time::Instant::now() < end {
+        for device in listed(addr).await.into_iter().filter(|d| !others.contains(d)) {
+            let ask = async {
+                let link = addr.connect(1).await?.connect_to_device(device, RestoredClient::SERVICE_PORT, LABEL).await?;
+                let mut client = RestoredClient::connect(link).await?;
+                let found = client.ecid().await?;
+                client.device_id = Some(device);
+                Ok::<_, IdeviceError>((client, found))
+            };
+            if let Ok(Ok((client, found))) = tokio::time::timeout(Duration::from_secs(10), ask).await {
+                if found == ecid {
+                    return Some((client, device));
+                }
+            }
+        }
+        tokio::time::sleep(Duration::from_secs(1)).await;
+    }
+    None
+}
+
+async fn restore(
+    job: &Job,
+    reach: &impl Reach,
+    stage: &mut Stage,
+    turn: &mut Option<Turn>,
+    say: Say<'_>,
+) -> Result<(), String> {
     step(say, *stage, "Checking the iOS file", None);
     let (release, file) = (job.release.clone(), job.file.clone());
     let good = tokio::task::spawn_blocking(move || firmware::verify(&file, &release))
@@ -736,6 +916,7 @@ async fn restore(job: &Job, reach: &impl Reach, stage: &mut Stage, say: Say<'_>)
     let identity = identity(&manifest, job)?;
     let mut image = Image::find(&job.file, &identity)?;
 
+    *turn = Some(take_turn(reach.turn_file()?, say).await?);
     step(say, *stage, "Asking Apple to allow this restore", None);
     let mut ask = TicketFor {
         identity: &identity,
@@ -785,17 +966,19 @@ async fn restore(job: &Job, reach: &impl Reach, stage: &mut Stage, say: Say<'_>)
     tokio::time::sleep(reach.pause()).await;
     let phone = connect(reach, job, Duration::from_secs(60)).await?;
     ticket = fresh_ticket(reach, &mut ask, &phone, Some(ticket)).await?;
+    // This phone is not listed while it is in recovery mode, so these are others
+    let addr = reach.mux();
+    let others = listed(&addr).await;
     boot_installer(phone, &mut archive, &identity, &ticket, reach).await?;
 
     step(say, *stage, "Waiting for the iPhone to start the installer", None);
-    let addr = reach.mux();
-    let mut restored = RestoredClient::connect_by_ecid(&addr, job.ecid, LABEL, Duration::from_secs(180))
+    let (mut restored, device) = find_installer(&addr, job.ecid, &others, Duration::from_secs(180))
         .await
-        .map_err(|_| "The iPhone did not start the installer.".to_string())?;
-    let device = restored.device_id.ok_or("The iPhone did not start the installer.")?;
+        .ok_or("The iPhone did not start the installer.")?;
+    *stage = Stage::Installing;
+    *turn = None;
     trust_channel(Arc::new(Ports { addr: addr.clone(), device })).await;
 
-    *stage = Stage::Installing;
     step(say, *stage, "Preparing the iPhone", None);
     let (progress, mut events) = progress_channel();
     let mut ports = Ports { addr, device };
@@ -1031,20 +1214,19 @@ async fn leave_recovery(reach: &impl Reach, ecid: u64) -> Result<(), String> {
 }
 
 /// The Exit recovery button. Changes nothing but how the phone starts.
-pub fn exit_recovery() -> Result<(), String> {
+pub fn exit_recovery(id: &str) -> Result<(), String> {
     if running() {
         return Err("A restore is running.".into());
     }
-    let waiting = recovery_usb::list();
-    match waiting.as_slice() {
-        [phone] if phone.dfu => Err("The iPhone is in DFU mode. Restart it with its buttons: press volume up, press volume down, then hold the side button until the Apple logo shows.".into()),
-        [phone] => tokio::runtime::Builder::new_current_thread()
+    match recovery_usb::list().iter().find(|p| format!("{:016X}", p.ecid) == id) {
+        Some(phone) if phone.dfu && has_home_button(phone.chip) => Err("The iPhone is in DFU mode. Restart it with its buttons: hold the Home button and the side button together until the Apple logo shows.".into()),
+        Some(phone) if phone.dfu => Err("The iPhone is in DFU mode. Restart it with its buttons: press volume up, press volume down, then hold the side button until the Apple logo shows.".into()),
+        Some(phone) => tokio::runtime::Builder::new_current_thread()
             .enable_all()
             .build()
             .map_err(|e| e.to_string())?
             .block_on(leave_recovery(&Real, phone.ecid)),
-        [] => Err("No iPhone in recovery mode is connected.".into()),
-        _ => Err("More than one iPhone is in recovery mode. Leave only one plugged in.".into()),
+        None => Err("This iPhone is not in recovery mode any more.".into()),
     }
 }
 
@@ -1056,11 +1238,14 @@ pub fn plugged() -> Value {
         return json!({ "mode": "busy", "key": "busy" });
     }
     let (waiting, normal) = (recovery_usb::list(), apple::connected());
-    let mode = match waiting.first() {
-        Some(p) if p.dfu => "dfu",
-        Some(_) => "recovery",
-        None if !normal.is_empty() => "normal",
-        None => "none",
+    let mode = if waiting.iter().any(|p| p.dfu) {
+        "dfu"
+    } else if !waiting.is_empty() {
+        "recovery"
+    } else if !normal.is_empty() {
+        "normal"
+    } else {
+        "none"
     };
     let mut hash = DefaultHasher::new();
     normal.hash(&mut hash);

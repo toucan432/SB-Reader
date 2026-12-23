@@ -939,6 +939,10 @@ mod tests {
     fn live_lookup() {
         // Model, board and chip.
         for (model, board, chip) in [
+            ("iPhone8,1", 0x04, 0x8000),
+            ("iPhone8,1", 0x04, 0x8003),
+            ("iPhone8,2", 0x06, 0x8000),
+            ("iPhone8,2", 0x06, 0x8003),
             ("iPhone10,4", 0x0A, 0x8015),
             ("iPhone12,1", 0x04, 0x8030),
             ("iPhone14,7", 0x18, 0x8110),
