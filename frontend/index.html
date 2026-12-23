@@ -3825,7 +3825,7 @@
     if (box.childElementCount) return;
     box.innerHTML = Object.entries(PHONE_FAMILIES).map(([family, list]) => {
       const brand = family.split(" ")[0];
-      return `<div class="fam"><div class="fam-name">${family}</div><div class="fam-grid">${list.split(",").map(m => `<div>${phonePic(`${brand} ${m}`)}<span>${m === "Air" || brand === "Pixel" || brand === "iPhone" ? `${brand} ${m}` : m}<small>${galleryColor(`${brand} ${m}`)}</small></span></div>`).join("")}</div></div>`;
+      return `<div class="fam"><div class="fam-name">${family}</div><div class="fam-grid">${list.split(",").map(m => [m, `${brand} ${m}`.trim()]).map(([m, name]) => `<div>${phonePic(name)}<span>${brand === "Pixel" || brand === "iPhone" ? name : m}<small>${galleryColor(name)}</small></span></div>`).join("")}</div></div>`;
     }).join("");
   }
 

@@ -152,6 +152,12 @@ const PHONE_MODEL_COLORS = [
   ["Pixel 5", "Sorta Sage #b5c4b8 Green, Just Black #2b2c2e Black"],
   ["Pixel 4a \\(5G", "Just Black #26282c Black, Clearly White #f1f1ee White"],
   ["Pixel 4a", "Just Black #26282c Black, Barely Blue #a9c3dc Blue"],
+  ["Pixel 4", "Just Black #1f2022 Black, Clearly White #f2f2ef White, Oh So Orange #f4876b Orange"],
+  ["Pixel 3a", "Just Black #2b2c2e Black, Clearly White #f4f3f0 White, Purple-ish #e0daed"],
+  ["Pixel 3", "Just Black #2c2d30 Black, Clearly White #f3f3f1 White, Not Pink #ecd6cd Pink"],
+  ["Pixel 2 XL", "Just Black #2a2b2d Black, Black and White #f2f1ed White"],
+  ["Pixel 2", "Just Black #2a2b2d Black, Clearly White #f0f0ee White, Kinda Blue #a9bccb Blue"],
+  ["Pixel( XL)?$", "Quite Black #2f3033 Black, Very Silver #dcdee1 White, Really Blue #2f6fd0 Blue"],
 
   ["OnePlus 8T", "Aquamarine Green #7fb8ae, Lunar Silver #c3c7cc"],
   ["OnePlus 8", "Glacial Green #5c9f92, Onyx Black #1d1e22, Interstellar Glow #b98fae"],
@@ -361,7 +367,16 @@ const PHONE_ROWS = [
   ["Pixel 5", 70.4, 144.7, 10.5, "p5", "holeL 3.2", "matte", "pl", "#b5c4b8", "p11"],
   ["Pixel 4a \\(5G", 74, 153.9, 9.5, "p5", "holeL 3.6 4.6", "matte", "pl", "#26282c", "p11"],
   ["Pixel 4a", 69.4, 144, 9.5, "p4a", "holeL 3.6 4.6", "matte", "pl", "#26282c", "p10"],
-  ["Pixel 4", 69, 147, 9.5, "p5", "tall 3 5", "frost", "alu", "#f1f1ee", "p10"],
+  ["Pixel 4 XL", 75.1, 160.4, 9.5, "p4", "tall 3 5", "frost", "ink", "#f2f2ef", "p10"],
+  ["Pixel 4", 68.8, 147.1, 9.5, "p4", "tall 3 5", "frost", "ink", "#f4876b", "p10"],
+  ["Pixel 3a XL", 76.1, 160.1, 9.5, "p3", "plainR 4 11.9", "matte", "pl", "#2b2c2e", "p10"],
+  ["Pixel 3a", 70.1, 151.3, 9.5, "p3", "plainR 4 11.7", "matte", "pl", "#e0daed", "p10"],
+  ["Pixel 3 XL", 76.7, 158, 9.5, "p3", "deep 3.3 8.5", "frost", "alu", "#f3f3f1", "p10"],
+  ["Pixel 3", 68.2, 145.6, 9.5, "p3", "plainRS 2.9 10.3", "frost", "alu", "#ecd6cd", "p10"],
+  ["Pixel 2 XL", 76.7, 157.9, 9.5, "p2", "plainRS 4.2 10.8", "unibody", "alu", "#f2f1ed", "p10"],
+  ["Pixel 2(?!\\d)", 69.7, 145.7, 8.5, "p2", "plainS 3.7 17.5", "unibody", "alu", "#a9bccb", "p10"],
+  ["Pixel XL$", 75.7, 154.7, 9.5, "p1", "plain 3.6 16.5", "unibody", "alu", "#2f3033", "p10"],
+  ["Pixel$", 69.5, 143.8, 9.5, "p1", "plain 3.6 16.5", "unibody", "alu", "#dcdee1", "p10"],
   ["Pixel", 72, 152.8, 14, "p10", "hole 2.4", "gloss", "alu", "#7b8794", "p15"],
 
   ["razr\\+|razr (plus|ultra|60 ultra|50 ultra)", 74, 171.4, 10, "razrBig", "hole 2 2.4", "hide", "alu", "#3c4a6b", "p15"],
@@ -684,7 +699,14 @@ function phCamera(kind, w, h, color, tone, wall, clear) {
     case "flip5": return cover(3, 3, w - 6, h / 2 - 8, 6.4) + phBox(3.8, 3.8, w * .56, 17.6, 5.6, "#07080b") + L(12.4, 12.4, 6.7) + L(28, 12.4, 6.7) + F(38, 12.4, 1.5);
     case "flip7": return cover(1.4, 1.4, w - 2.8, h / 2 - 3.4, 8.2) + L(12.8, 13, 7) + L(29, 13, 7) + F(39.6, 13, 1.5);
 
-    // Pixel
+    // Pixel. Up to the 3a the top of the back is shiny glass and the rest is not.
+    case "p1": case "p2": case "p3": {
+      const tall = { p1: h * .335, p2: 27, p3: h * .225 }[kind], full = kind === "p3", panda = color === "#f2f1ed";
+      const glass = panda ? "#17181a" : full ? phMix(color, dark ? "#000000" : "#ffffff", dark ? .35 : .3) : phMix(color, dark ? "#000000" : "#ffffff", dark ? .4 : .35), [x, y, gw, gh, r] = full ? [-2, -8, w + 4, tall + 8, 4] : [2.2, 2.2, w - 4.4, tall, 7.4];
+      return phBox(x, y + .5, gw, gh, r, "#000", 'fill-opacity=".16"') + phBox(x, y, gw, gh, r, glass) + phBox(x, y, gw, gh, r, "url(#phGloss)", `fill-opacity="${phBright(glass) < .3 ? .55 : 1}"`) + phBox(x, y, gw, gh, r, "none", 'stroke="url(#phLip)" stroke-width=".4"')
+        + (kind === "p1" ? L(13.4, 13, 4.1) + S(21.4, 13, 1.2) + F(27, 13, 1.7) + print(mid, 37, 6.2) : L(14, 14.4, kind === "p2" ? 5.6 : 4.9) + (kind === "p2" ? F(24.4, 14.4, 1.7) + phDot(29.4, 14.4, .5, "#222") : phDot(21.6, 14.4, .5, "#222") + F(25.6, 14.4, 1.7)) + print(mid, kind === "p2" ? 40 : 44, 6.2));
+    }
+    case "p4": return phPane(5, 5.4, 25.4, 25.4, 6.6) + E(12, 18.1, 4.7) + E(23.4, 18.1, 4.7) + S(17.7, 10.4, 1.3) + F(17.7, 26, 1.5) + phDot(24.6, 10.8, .4, "#2b2d31");
     case "p4a": return phPane(5.4, 5.6, 20, 20, 5) + E(12, 12.2, 4.6) + phBox(18.8, 18.4, 3, 3, 1.5, "url(#phFlash)") + print(mid, 40, 6);
     case "p5": return phPane(5.4, 5.6, 22.6, 22.6, 5.4) + E(11.8, 17, 4.7) + E(21.6, 17, 4.7) + F(16.7, 10, 1.4) + S(16.7, 24, 1) + print(mid, 41, 6);
     case "p6": case "p6p": return phBox(1, 1, w - 2, 20, 6, phMix(color, { "#fde4d2": "#e8705c", "#f5ecc8": "#eec48c" }[color] || "#7b7f86", color === "#fde4d2" || color === "#f5ecc8" ? 1 : .3)) + phBox(1, 12, w - 2, 9, 0, phMix(color, { "#fde4d2": "#e8705c", "#f5ecc8": "#eec48c" }[color] || "#7b7f86", color === "#fde4d2" || color === "#f5ecc8" ? 1 : .3))
@@ -756,14 +778,14 @@ function phonePic(name, look = {}) {
   const apple = kind === "i", book = !!open, turned = PHONE_TURNED.test(camera), flip = /^(flip|razr)/.test(camera);
 
   // The metal or plastic around the phone
-  const light = phMix(color, "#ffffff", .55), deep = phMix(color, "#000000", .38), base = frame === "ti" ? phMix(color, "#a39d94", .45) : frame === "steel" ? phMix(color, "#d5d8dc", .55) : color;
+  const light = phMix(color, "#ffffff", .55), deep = phMix(color, "#000000", .38), base = frame === "ink" ? "#1d1e20" : frame === "ti" ? phMix(color, "#a39d94", .45) : frame === "steel" ? phMix(color, "#d5d8dc", .55) : color;
   const edge = frame === "steel" ? [[0, phMix(base, "#000000", .5)], [.012, "#ffffff"], [.035, phMix(base, "#000000", .32)], [.5, base], [.965, phMix(base, "#000000", .32)], [.988, "#ffffff"], [1, phMix(base, "#000000", .5)]]
     : [[0, phMix(base, "#000000", .42)], [.014, phMix(base, "#ffffff", frame === "pl" ? .3 : .62)], [.04, phMix(base, "#000000", .1)], [.5, phMix(base, "#ffffff", .12)], [.96, phMix(base, "#000000", .16)], [.986, phMix(base, "#ffffff", .45)], [1, phMix(base, "#000000", .45)]];
   const glass = finish === "curve" || finish === "aura" ? .55 : /unibody|metal/.test(finish) ? .3 : 1.05;
   const defs = "<defs>" + phLine(id + "f", 0, 0, 1, 0, ...edge) + phLine(id + "b", .1, 0, .45, 1, [0, phMix(color, "#ffffff", .06)], [.4, color], [1, phMix(color, "#000000", .2)])
     + `<clipPath id="${id}c">${phBox(glass, glass, w - glass * 2, h - glass * 2, Math.max(1.5, corner - glass), "#000")}</clipPath>`;
 
-  const seam = /alu|steel|ti/.test(frame) ? [[0, h * .115], [w - 1, h * .115], [0, h * .885], [w - 1, h * .885]].map(([x, y]) => phBox(x, y, 1, .8, 0, phMix(base, "#6a6d72", .45))).join("") : "";
+  const seam = /alu|steel|ti|ink/.test(frame) ? [[0, h * .115], [w - 1, h * .115], [0, h * .885], [w - 1, h * .885]].map(([x, y]) => phBox(x, y, 1, .8, 0, phMix(base, "#6a6d72", .45))).join("") : "";
   // Metal cannot let radio waves through: glass strips on the 5s, plastic bands on the 6, a line along the edge on the 7
   const dark = phBright(color) < .3, strip = phMix(color, dark ? "#000000" : "#ffffff", .5);
   const bands = finish !== "metal" ? "" : camera === "one5" ? [[0, 14.6], [h - 13.4, 13.4]].map(([y, l]) => phBox(0, y, w, l, 0, dark || color === "#8e8f94" || color === "#afafaf" ? "#1d1e21" : "#f3f1ee") + phBox(0, y, w, l, 0, "url(#phGloss)", 'fill-opacity=".5"')).join("")
@@ -775,13 +797,17 @@ function phonePic(name, look = {}) {
 
   // The front, or the open inside of a phone that folds like a book
   const [face, side, chin = side] = front.split(" ").map((v, i) => i ? +v : v), W = book ? open : w, homely = face === "home" || face === "oval", R = book ? Math.max(corner, 6) : corner;
-  const top = homely ? chin : face === "tall" ? 8 : face.startsWith("drop") ? side * 1.1 : finish === "curve" || frame === "pl" ? Math.max(side, 2.6) : side;
-  const curved = finish === "curve" && !homely || /^S7 edge/.test(name || ""), sr = homely ? .5 : face === "tall" ? 5 : Math.max(1.2, R - side * .85), sw = W - side * 2, sh = h - top - chin, sx = side;
+  const plain = face.startsWith("plain"), top = homely || plain ? chin : face === "tall" ? 8 : face.startsWith("drop") ? side * 1.1 : finish === "curve" || frame === "pl" ? Math.max(side, 2.6) : side;
+  const curved = finish === "curve" && !homely || /^S7 edge/.test(name || ""), sr = homely || face === "plain" || face === "plainS" ? .5 : plain ? 3.6 : face === "tall" ? 5 : Math.max(1.2, R - side * .85), sw = W - side * 2, sh = h - top - chin, sx = side;
   const hole = (x, y, r = 1.9) => phDot(x, y, r, "#030406") + phDot(x, y, r * .45, "#10141f", 'stroke="#262b36" stroke-width=".15"') + phDot(x + r * .1, y - r * .1, r * .13, "#9fb0d6");
+  // Speakers in the bars above and below the screen
+  const slits = (n) => phBox(W / 2 - 5, chin * .5, 10, 1.2, .6, "#33363c") + phDot(W / 2 - 15, chin * .5 + .6, 1.4, "#151b2c") + (n > 1 ? phBox(W / 2 - 5, h - chin * .5 - 1.2, 10, 1.2, .6, "#33363c") : "");
   const cut = {
     home: () => phDot(W / 2, h - chin / 2, 5.4, black === "#050608" ? "#0a0b0e" : "#fbfaf8", `stroke="${phBright(color) < .3 ? "#33363c" : phMix(color, "#6a6d72", .15)}" stroke-width=".7"`) + phBox(W / 2 - 5, chin * .55, 10, 1.3, .65, "#24262b") + phDot(W / 2 - 9.4, chin * .55 + .6, 1, "#1a2036"),
     oval: () => phBox(W / 2 - 8, h - chin / 2 - 2.8, 16, 5.6, 2.8, "#0c0d10", `stroke="${light}" stroke-opacity=".75" stroke-width=".5"`) + phBox(W / 2 - 5, 5, 10, 1.2, .6, "#33363c") + phDot(W / 2 + 14, 5.6, 1.2, "#151b2c"),
     tall: () => phBox(W / 2 - 5, 3.7, 10, 1.1, .55, "#26282d") + phDot(W / 2 + 14, 4.3, 1.4, "#121829") + phDot(W / 2 - 14, 4.3, .9, "#1a1418"),
+    plain: () => slits(1), plainS: () => slits(2), plainR: () => slits(1), plainRS: () => slits(2),
+    deep: () => `<path d="M${W / 2 - 17} ${side - .1}h34q-2 0-2 2v4q0 3-3 3h-24q-3 0-3-3v-4q0-2-2-2z" fill="#050608"/>` + phBox(W / 2 - 5, side + .6, 10, 1.1, .55, "#26282d") + phDot(W / 2 - 10, side + 2.6, 1.3, "#121829") + phDot(W / 2 + 10, side + 2.6, 1.3, "#121829") + phBox(W / 2 - 5, h - chin * .5 - .6, 10, 1.1, .55, "#26282d"),
     notch: () => { const nw = /1[3-9]/.test(name) ? 26.6 : 34.6, x = W / 2 - nw / 2, y = side - .1; return `<path d="M${x - 2} ${y}h${nw + 4}q-2 0-2 2v.6q0 3-3 3H${x + 3}q-3 0-3-3v-.6q0-2-2-2z" fill="#050608"/>` + phBox(W / 2 - 4.5, y + .3, 9, .8, .4, "#1d1f24") + phDot(W / 2 + nw * .3, y + 2.8, 1, "#121a30"); },
     island: () => phBox(W / 2 - 10.4, side + 2.6, 20.8, 6.2, 3.1, "#000") + phDot(W / 2 + 7.2, side + 5.7, 1.15, "#10172b"),
     islet: () => phBox(W / 2 - 7.4, side + 2.6, 14.8, 6, 3, "#000") + phDot(W / 2 + 4.3, side + 5.6, 1.1, "#10172b"),
@@ -793,11 +819,13 @@ function phonePic(name, look = {}) {
   }[face];
   // Turned a little to the left: the side of the phone shows on the right and at the bottom, with the buttons on it
   const slab = (sw3) => [[1.9, .62], [1.55, .4], [1.2, .16], [.85, .02], [.5, .2], [.2, .42]].map(([d, dim]) => phBox(d, d * .5, sw3, h, corner, phMix(base, "#000000", dim))).join("") + `<path d="M${sw3 + 1.1} ${corner}V${h - corner}" stroke="#fff" stroke-opacity="${frame === "pl" ? .16 : .38}" stroke-width=".35"/>`;
-  const key = (y, l) => phBox(sideW + .55, y + .4, .95, l, .45, phMix(base, "#000000", .3)) + phBox(sideW + .6, y + .5, .4, l - .3, .2, phMix(base, "#ffffff", .35));
-  const keysOn = (...list) => list.map(([y, l]) => key(h * y, l)).join(""), sideW = W;
+  const key = (y, l, c = base) => phBox(sideW + .55, y + .4, .95, l, .45, phMix(c, "#000000", c === base ? .3 : .08)) + phBox(sideW + .6, y + .5, .4, l - .3, .2, phMix(c, "#ffffff", .35));
+  // Many a Pixel has a power button in a color of its own
+  const power = { "#a9bccb": "#4fb7e8", "#f2f1ed": "#f2643d", "#f3f3f1": "#9fe0cf", "#ecd6cd": "#f28a6a", "#f4f3f0": "#f2643d", "#e0daed": "#e6ec5a", "#f2f2ef": "#f2643d", "#f4876b": "#ffb199" }[/Pixel [234](?!a \(|a$)|Pixel 3a/.test(name || "") ? color : ""];
+  const keysOn = (...list) => list.map(([y, l, c]) => key(h * y, l, c)).join(""), sideW = W;
   const keys = book ? keysOn([.2, h * .1], [.34, h * .07]) : apple ? keysOn([.26, 16]) + (/iPhone (1[67]|18|Air)/.test(name) && !/16e|17e/.test(name) ? key(h * .62, 11) : "")
-    : /^(s[789]|s10|n[89])/.test(camera) ? keysOn([.178, 9.7]) : kind === "p" || kind === "o" ? keysOn([.25, 9.4], [.36, 19]) : keysOn([.2, 20], [.36, 11]);
-  const rim = finish === "curve" || finish === "aura" ? .5 : .95, black = homely && phBright(color) > .55 ? "#f6f5f3" : "#050608";
+    : /^(s[789]|s10|n[89])/.test(camera) ? keysOn([.178, 9.7]) : kind === "p" || kind === "o" ? keysOn([.25, 9.4, power], [.36, 19]) : keysOn([.2, 20], [.36, 11]);
+  const rim = finish === "curve" || finish === "aura" ? .5 : .95, black = homely && phBright(color) > .55 || color === "#dcdee1" ? "#f6f5f3" : "#050608";
   const screen = slab(W) + keys + phBox(0, 0, W, h, R, `url(#${id}f)`) + phBox(.2, .2, W - .4, h - .4, R - .2, "none", 'stroke="url(#phEdge)" stroke-width=".4"') + phBox(rim, rim, W - rim * 2, h - rim * 2, Math.max(1, R - rim), black)
     + (homely ? phBox(sx - .4, top - .4, sw + .8, sh + .8, .6, "#050608") : "")
     + `<clipPath id="${id}s">${phBox(sx, top, sw, sh, sr, "#000")}</clipPath><g clip-path="url(#${id}s)"><svg x="${sx}" y="${top}" width="${sw}" height="${sh}"><use href="#phw-${wall}"/></svg></g>`
@@ -820,7 +848,7 @@ const PHONE_FAMILIES = {
   "Galaxy Note": "Note8,Note9,Note10,Note10+,Note20,Note20 Ultra",
   "Galaxy Z": "Z Flip,Z Flip3,Z Flip4,Z Flip5,Z Flip6,Z Flip7,Z Flip8,Z Fold2,Z Fold3,Z Fold4,Z Fold5,Z Fold6,Z Fold7,Z Fold8,Z Fold8 Ultra",
   "Galaxy A": "A05,A06,A07,A13,A14,A15,A16,A17,A23,A25 5G,A26 5G,A27 5G,A32 5G,A33 5G,A34 5G,A35 5G,A36 5G,A37 5G,A51,A52 5G,A53 5G,A54 5G,A55 5G,A56 5G,A57 5G,A71,A72,A73 5G",
-  "Pixel": "4a,4a (5G),5,5a,6a,6,6 Pro,7a,7,7 Pro,8a,8,8 Pro,9a,9,9 Pro,9 Pro XL,10a,10,10 Pro,10 Pro XL,11,11 Pro,11 Pro XL,Fold,9 Pro Fold,10 Pro Fold,11 Pro Fold",
+  "Pixel": ",XL,2,2 XL,3,3 XL,3a,3a XL,4,4 XL,4a,4a (5G),5,5a,6a,6,6 Pro,7a,7,7 Pro,8a,8,8 Pro,9a,9,9 Pro,9 Pro XL,10a,10,10 Pro,10 Pro XL,11,11 Pro,11 Pro XL,Fold,9 Pro Fold,10 Pro Fold,11 Pro Fold",
   "Motorola": "Moto G,Moto G Play,Moto G Power,Moto G Stylus,Edge,Razr,Razr+",
   "OnePlus": "8,8T,9,10 Pro,11,12,13,15,Nord N30",
 };

@@ -114,6 +114,16 @@ pub fn lookup_offline_samsung(base4: &str) -> Option<&'static str> {
 
 pub fn lookup_pixel_codename(codename: &str) -> Option<&'static str> {
     match codename.trim().to_lowercase().as_str() {
+        "sailfish" => Some("Pixel"),
+        "marlin" => Some("Pixel XL"),
+        "walleye" => Some("Pixel 2"),
+        "taimen" => Some("Pixel 2 XL"),
+        "blueline" => Some("Pixel 3"),
+        "crosshatch" => Some("Pixel 3 XL"),
+        "sargo" => Some("Pixel 3a"),
+        "bonito" => Some("Pixel 3a XL"),
+        "flame" => Some("Pixel 4"),
+        "coral" => Some("Pixel 4 XL"),
         "sunfish" => Some("Pixel 4a"),
         "bramble" => Some("Pixel 4a (5G)"),
         "redfin" => Some("Pixel 5"),
@@ -454,7 +464,8 @@ mod tests {
             let brand = part[1].split(' ').next().unwrap();
             // Motorola phones tell their own name
             for model in part[3].split(',').filter(|_| brand != "Motorola") {
-                assert!(names.contains(&format!("\"{brand} {model}\"")), "{brand} {model} has a picture but no name");
+                let name = format!("{brand} {model}");
+                assert!(names.contains(&format!("\"{}\"", name.trim())), "{name} has a picture but no name");
                 seen += 1;
             }
         }
