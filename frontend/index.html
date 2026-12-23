@@ -3782,9 +3782,10 @@
   // The color of each phone, by the end of its serial number: as the phone says it,
   // or as picked by hand, so every page draws the same one
   let phoneColors = {}, heroPhone = null;
+  const toldColors = {};
   try { phoneColors = JSON.parse(localStorage.getItem("phoneColors")) || {}; } catch {}
   const colorHex = (name) => (typeof PHONE_COLORS !== "undefined" && Object.hasOwn(PHONE_COLORS, name || "") ? PHONE_COLORS[name] : "");
-  const lookOf = (tail, os, color) => ({ color: (tail && phoneColors[tail]) || color || undefined, os });
+  const lookOf = (tail, os, color) => ({ color: (tail && phoneColors[tail]) || color || (tail && toldColors[tail]) || undefined, os });
 
   function rememberColor(tail, color) {
     if (!tail || phoneColors[tail] === color) return;
@@ -3802,6 +3803,7 @@
     const box = document.getElementById("heroPic"), title = d.device_title;
     const real = !!title && title !== "-" && !/No Phone/i.test(title) && d.device_name !== undefined;
     heroPhone = real ? d : null;
+    if (real && d.tail && d.color) toldColors[d.tail] = d.color;
     const os = real && d.kv_os !== "-" ? d.kv_os : "", look = lookOf(d.tail, os, d.color), hex = colorHex(look.color).split(" ")[0];
     const of = JSON.stringify([real, d.device_name, look]);
     if (box.dataset.of !== of) {
