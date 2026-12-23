@@ -149,6 +149,25 @@ fn a_download_shows_its_speed_and_the_time_left() {
 }
 
 #[test]
+fn stop_always_wins_before_the_erase() {
+    // Pressed while the file was still being checked
+    stop_download();
+    assert!(last_chance_to_stop(|| ()).unwrap_err().contains("stopped"));
+    // Pressed just as the button was going away
+    STOP_DOWNLOAD.store(false, Ordering::SeqCst);
+    let late = || {
+        std::thread::spawn(|| {
+            std::thread::sleep(Duration::from_millis(400));
+            stop_download();
+        });
+    };
+    assert!(last_chance_to_stop(late).unwrap_err().contains("stopped"));
+    // Not pressed
+    STOP_DOWNLOAD.store(false, Ordering::SeqCst);
+    assert!(last_chance_to_stop(|| ()).is_ok());
+}
+
+#[test]
 fn a_silent_phone_does_not_hold_up_the_others() {
     let silent = within(Duration::from_millis(50), std::future::pending::<Result<(), String>>(), same);
     let done = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap().block_on(silent);

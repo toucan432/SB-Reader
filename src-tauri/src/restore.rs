@@ -318,7 +318,7 @@ static STOP_DOWNLOAD: AtomicBool = AtomicBool::new(false);
 static DOWNLOADING: AtomicBool = AtomicBool::new(false);
 
 pub fn stop_download() {
-    STOP_DOWNLOAD.store(true, Ordering::Relaxed);
+    STOP_DOWNLOAD.store(true, Ordering::SeqCst);
 }
 
 /// The Download only button
@@ -581,11 +581,7 @@ fn start(ids: &[String], choice: Choice, confirmed: bool, say: Say) -> Result<()
             prepare(t, choice).map_err(|why| of.said(ids.len(), why))
         })
         .collect::<Result<_, _>>()?;
-    // The Stop button goes away first, so it is never there without working
-    ids.iter().for_each(|id| step(&|v| say(about(id, v)), Stage::Untouched, "Checking the iOS file", None));
-    if STOP_DOWNLOAD.load(Ordering::Relaxed) {
-        return Err(firmware::Fail::Cancelled.to_string());
-    }
+    last_chance_to_stop(|| ids.iter().for_each(|id| step(&|v| say(about(id, v)), Stage::Untouched, "Checking the iOS file", None)))?;
     std::thread::scope(|s| {
         for job in &jobs {
             s.spawn(move || {
@@ -597,6 +593,21 @@ fn start(ids: &[String], choice: Choice, confirmed: bool, say: Say) -> Result<()
             });
         }
     });
+    Ok(())
+}
+
+/// Nothing on a phone has changed yet, and after this Stop cannot help any more.
+/// So the button goes away first, and a press that was already on its way still
+/// counts: the window needs a moment to hide the button.
+fn last_chance_to_stop(hide_button: impl Fn()) -> Result<(), String> {
+    hide_button();
+    let until = Instant::now() + Duration::from_millis(1500);
+    while Instant::now() < until && !STOP_DOWNLOAD.load(Ordering::SeqCst) {
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    if STOP_DOWNLOAD.load(Ordering::SeqCst) {
+        return Err(firmware::Fail::Cancelled.to_string());
+    }
     Ok(())
 }
 
