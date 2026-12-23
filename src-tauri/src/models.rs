@@ -5,6 +5,9 @@ pub fn lookup_offline_samsung(base4: &str) -> Option<&'static str> {
     match base4 {
         "A055" => Some("Galaxy A05"),
         "A065" => Some("Galaxy A06"),
+        "A075" => Some("Galaxy A07"),
+        "A076" => Some("Galaxy A07 5G"),
+        "A077" => Some("Galaxy A07s"),
         "A135" => Some("Galaxy A13"),
         "A136" => Some("Galaxy A13 5G"),
         "A145" => Some("Galaxy A14"),
@@ -13,21 +16,26 @@ pub fn lookup_offline_samsung(base4: &str) -> Option<&'static str> {
         "A156" => Some("Galaxy A15 5G"),
         "A165" => Some("Galaxy A16"),
         "A166" => Some("Galaxy A16 5G"),
+        "A175" => Some("Galaxy A17"),
+        "A176" => Some("Galaxy A17 5G"),
         "A235" => Some("Galaxy A23"),
         "A236" => Some("Galaxy A23 5G"),
         "A256" => Some("Galaxy A25 5G"),
         "A266" => Some("Galaxy A26 5G"),
+        "A276" => Some("Galaxy A27 5G"),
         "A326" => Some("Galaxy A32 5G"),
         "A336" => Some("Galaxy A33 5G"),
         "A346" => Some("Galaxy A34 5G"),
         "A356" => Some("Galaxy A35 5G"),
         "A366" => Some("Galaxy A36 5G"),
+        "A376" => Some("Galaxy A37 5G"),
         "A515" => Some("Galaxy A51"),
         "A526" => Some("Galaxy A52 5G"),
         "A536" => Some("Galaxy A53 5G"),
         "A546" => Some("Galaxy A54 5G"),
         "A556" => Some("Galaxy A55 5G"),
         "A566" => Some("Galaxy A56 5G"),
+        "A576" => Some("Galaxy A57 5G"),
         "A715" => Some("Galaxy A71"),
         "A725" => Some("Galaxy A72"),
         "A736" => Some("Galaxy A73 5G"),
@@ -78,19 +86,28 @@ pub fn lookup_offline_samsung(base4: &str) -> Option<&'static str> {
         "S937" => Some("Galaxy S25 Edge"),
         "S938" => Some("Galaxy S25 Ultra"),
         "S731" => Some("Galaxy S25 FE"),
+        "S942" => Some("Galaxy S26"),
+        "S947" => Some("Galaxy S26+"),
+        "S948" => Some("Galaxy S26 Ultra"),
+        "S741" => Some("Galaxy S26 FE"),
         "F916" => Some("Galaxy Z Fold2"),
         "F926" => Some("Galaxy Z Fold3"),
         "F936" => Some("Galaxy Z Fold4"),
         "F946" => Some("Galaxy Z Fold5"),
         "F956" => Some("Galaxy Z Fold6"),
         "F966" => Some("Galaxy Z Fold7"),
+        "F968" => Some("Galaxy Z TriFold"),
+        "F971" => Some("Galaxy Z Fold8"),
+        "F976" => Some("Galaxy Z Fold8 Ultra"),
         "F700" => Some("Galaxy Z Flip"),
         "F707" => Some("Galaxy Z Flip 5G"),
         "F711" => Some("Galaxy Z Flip3"),
         "F721" => Some("Galaxy Z Flip4"),
         "F731" => Some("Galaxy Z Flip5"),
         "F741" => Some("Galaxy Z Flip6"),
-        "F751" => Some("Galaxy Z Flip7"),
+        "F766" => Some("Galaxy Z Flip7"),
+        "F761" => Some("Galaxy Z Flip7 FE"),
+        "F776" => Some("Galaxy Z Flip8"),
         _ => None,
     }
 }
@@ -120,8 +137,29 @@ pub fn lookup_pixel_codename(codename: &str) -> Option<&'static str> {
         "blazer" => Some("Pixel 10 Pro"),
         "mustang" => Some("Pixel 10 Pro XL"),
         "rango" => Some("Pixel 10 Pro Fold"),
+        "stallion" => Some("Pixel 10a"),
+        "cubs" => Some("Pixel 11"),
+        "grizzly" => Some("Pixel 11 Pro"),
+        "kodiak" => Some("Pixel 11 Pro XL"),
+        "yogi" => Some("Pixel 11 Pro Fold"),
         _ => None,
     }
+}
+
+/// OnePlus phones only tell their model code. Codes from Google's list of Android devices.
+fn lookup_oneplus(model: &str) -> Option<&'static str> {
+    Some(match model {
+        "IN2010" | "IN2011" | "IN2013" | "IN2015" | "IN2017" => "OnePlus 8",
+        "KB2000" | "KB2001" | "KB2003" | "KB2005" => "OnePlus 8T",
+        "LE2110" | "LE2111" | "LE2113" | "LE2115" | "LE2117" => "OnePlus 9",
+        "NE2210" | "NE2211" | "NE2213" | "NE2215" | "NE2217" => "OnePlus 10 Pro",
+        "CPH2447" | "CPH2449" | "CPH2451" => "OnePlus 11",
+        "PJD110" | "CPH2573" | "CPH2581" | "CPH2583" => "OnePlus 12",
+        "PJZ110" | "CPH2649" | "CPH2653" | "CPH2655" => "OnePlus 13",
+        "PLK110" | "CPH2745" | "CPH2747" | "CPH2749" => "OnePlus 15",
+        "CPH2513" | "CPH2515" => "OnePlus Nord N30",
+        _ => return None,
+    })
 }
 
 pub fn resolve_marketing_name(
@@ -161,6 +199,7 @@ pub fn resolve_marketing_name(
         if let Some(found) = norm.strip_prefix("SM-").and_then(|m| m.get(..4)).and_then(lookup_offline_samsung) {
             return Some(found.to_string());
         }
+        return lookup_oneplus(&norm).map(String::from);
     }
 
     None
@@ -380,6 +419,46 @@ mod tests {
         assert_eq!(format_storage_tier(16.0), "16 GB"); // iPhone 6
         assert_eq!(format_storage_tier(24.5), "32 GB");
         assert_eq!(format_storage_tier(110.0), "128 GB");
+    }
+
+    #[test]
+    fn the_newest_phones_have_names() {
+        let name = |model, code| resolve_marketing_name(Some(model), None, code);
+        for (model, want) in [
+            ("SM-S942U", "Galaxy S26"),
+            ("SM-S947B", "Galaxy S26+"),
+            ("SM-S741B", "Galaxy S26 FE"),
+            ("SM-F971U", "Galaxy Z Fold8"),
+            ("SM-F976B", "Galaxy Z Fold8 Ultra"),
+            ("SM-F766U", "Galaxy Z Flip7"),
+            ("SM-A075F", "Galaxy A07"),
+            ("SM-A076B", "Galaxy A07 5G"),
+            ("CPH2655", "OnePlus 13"),
+        ] {
+            assert_eq!(name(model, None).as_deref(), Some(want));
+        }
+        assert_eq!(name("", Some("yogi")).as_deref(), Some("Pixel 11 Pro Fold"));
+        assert_eq!(name("CPH9999", None), None); // an unknown phone stays unknown
+        assert_eq!(crate::apple::marketing_name("iPhone19,7"), "iPhone 18 Pro Max");
+        assert_eq!(crate::apple::marketing_name("iPhone19,1"), "iPhone19,1"); // nobody lists this one
+    }
+
+    #[test]
+    fn every_phone_in_the_guide_has_a_name() {
+        let page = include_str!("../../frontend/phones.js");
+        let list = page.split("const PHONE_FAMILIES = {").nth(1).and_then(|p| p.split("};").next()).unwrap();
+        let names = concat!(include_str!("models.rs"), include_str!("apple.rs"));
+        let mut seen = 0;
+        for line in list.lines().filter(|l| l.contains(':')) {
+            let part: Vec<&str> = line.split('"').collect();
+            let brand = part[1].split(' ').next().unwrap();
+            // Motorola phones tell their own name
+            for model in part[3].split(',').filter(|_| brand != "Motorola") {
+                assert!(names.contains(&format!("\"{brand} {model}\"")), "{brand} {model} has a picture but no name");
+                seen += 1;
+            }
+        }
+        assert!(seen > 150);
     }
 
     #[test]
