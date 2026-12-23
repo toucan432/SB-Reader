@@ -826,10 +826,22 @@
   .hero-pic .phone-pic { width: 103px; height: 140px; }
   .hero-card { background: radial-gradient(520px 260px at 90px 50%, color-mix(in srgb, var(--glow, transparent) 30%, transparent), transparent 75%), var(--bg-card); }
   .hero-sub { display: flex; align-items: center; gap: 12px; font-size: 13px; min-height: 22px; }
-  .hero-color { display: flex; align-items: center; gap: 7px; cursor: pointer; }
-  .swatch { width: 14px; height: 14px; border-radius: 50%; background: var(--glow, var(--bg-hover)); box-shadow: 0 0 0 1px var(--border), inset 0 1px 1px rgba(255, 255, 255, 0.35); }
-  .hero-color select { appearance: none; background: none; border: 0; color: var(--fg-title); font: inherit; font-weight: 600; cursor: pointer; }
-  .hero-color select option { background: var(--bg-card); }
+  .hero-color { display: inline-flex; align-items: center; gap: 8px; padding: 4px 10px 4px 7px; border: 1px solid var(--border); border-radius: 999px; background: var(--bg-chip); color: var(--fg-title); font: inherit; font-weight: 600; cursor: pointer; }
+  .hero-color[hidden] { display: none; }
+  .hero-color:hover, .hero-color[aria-expanded="true"] { background: var(--bg-hover); }
+  .hero-color svg { width: 10px; height: 10px; margin-left: 1px; color: var(--fg-muted); transition: transform 0.15s; }
+  .hero-color[aria-expanded="true"] svg { transform: rotate(180deg); }
+  .swatch { flex-shrink: 0; width: 16px; height: 16px; border-radius: 50%; background: var(--c, var(--bg-hover)); box-shadow: inset 0 0 0 1px rgba(128, 140, 158, 0.5), inset 0 -3px 5px rgba(0, 0, 0, 0.16), inset 0 3px 4px rgba(255, 255, 255, 0.24); }
+  .color-panel { position: fixed; inset: auto; margin: 0; width: 370px; max-height: 330px; overflow-y: auto; padding: 12px; border: 1px solid var(--border); border-radius: var(--r-card); background: var(--bg-card); color: var(--fg-body); box-shadow: 0 14px 36px rgba(0, 0, 0, 0.38); font-size: 13px; }
+  .color-head { display: flex; justify-content: space-between; gap: 12px; padding: 0 6px 8px; font-size: 12px; color: var(--fg-muted); }
+  .color-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 2px; }
+  .color-grid label { position: relative; display: flex; align-items: center; gap: 9px; padding: 6px 8px; border-radius: var(--r); line-height: 1.25; cursor: pointer; }
+  .color-grid label:hover { background: var(--bg-hover); }
+  .color-grid .swatch { width: 22px; height: 22px; }
+  .color-grid input { position: absolute; opacity: 0; pointer-events: none; }
+  .color-grid label:has(:checked) { background: var(--bg-chip); color: var(--fg-title); font-weight: 600; }
+  .color-grid label:has(:checked) .swatch { outline: 2px solid var(--blue-hover); outline-offset: 2px; }
+  .color-grid label:has(:focus-visible) { box-shadow: 0 0 0 2px var(--blue-hover); }
   .hero-chips { display: flex; flex-wrap: wrap; gap: 6px; }
   .chip { display: flex; align-items: baseline; gap: 6px; padding: 4px 10px; border-radius: 999px; background: var(--bg-chip); font-size: 12.5px; white-space: nowrap; }
   .chip small { font-size: 11.5px; color: var(--fg-muted); }
@@ -1193,6 +1205,7 @@
   .fam-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(104px, 1fr)); gap: 16px 8px; margin-top: 10px; }
   .fam-grid div { display: flex; flex-direction: column; align-items: center; gap: 7px; text-align: center; font-size: 12px; }
   .fam-grid .phone-pic { width: 70px; height: 95px; }
+  .fam-grid small { display: block; margin-top: 2px; font-size: 11px; color: var(--fg-muted); }
 
   /* --- SETTINGS PAGE --- */
   .settings-grid {
@@ -1713,7 +1726,11 @@
         <div class="hero-mid">
           <div id="deviceTitle" class="device-title">No Phone Connected</div>
           <div class="hero-sub">
-            <label id="heroColor" class="hero-color" hidden><span class="swatch"></span><select id="heroColorPick" aria-label="Color of the phone" onchange="pickColor(this.value)"></select></label>
+            <button id="heroColor" class="hero-color" type="button" popovertarget="colorPanel" aria-label="Color of the phone" aria-expanded="false" hidden><span class="swatch"></span><span id="heroColorName"></span><svg viewBox="0 0 10 10" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M1.5 3.5 5 7l3.5-3.5"/></svg></button>
+            <div id="colorPanel" class="color-panel" popover>
+              <div class="color-head"><span id="colorPanelFor"></span><button id="colorReset" class="link-btn" type="button" onclick="pickColor(''); colorPanel.hidePopover()">Reset</button></div>
+              <div id="colorGrid" class="color-grid" role="radiogroup" aria-label="Color of the phone"></div>
+            </div>
             <span id="heroOs"></span>
           </div>
           <div class="hero-chips">
@@ -3808,7 +3825,7 @@
     if (box.childElementCount) return;
     box.innerHTML = Object.entries(PHONE_FAMILIES).map(([family, list]) => {
       const brand = family.split(" ")[0];
-      return `<div class="fam"><div class="fam-name">${family}</div><div class="fam-grid">${list.split(",").map(m => `<div>${phonePic(`${brand} ${m}`)}<span>${m === "Air" || brand === "Pixel" || brand === "iPhone" ? `${brand} ${m}` : m}</span></div>`).join("")}</div></div>`;
+      return `<div class="fam"><div class="fam-name">${family}</div><div class="fam-grid">${list.split(",").map(m => `<div>${phonePic(`${brand} ${m}`)}<span>${m === "Air" || brand === "Pixel" || brand === "iPhone" ? `${brand} ${m}` : m}<small>${galleryColor(`${brand} ${m}`)}</small></span></div>`).join("")}</div></div>`;
     }).join("");
   }
 
@@ -3817,7 +3834,6 @@
   let phoneColors = {}, heroPhone = null;
   const toldColors = {};
   try { phoneColors = JSON.parse(localStorage.getItem("phoneColors")) || {}; } catch {}
-  const colorHex = (name) => (typeof PHONE_COLORS !== "undefined" && Object.hasOwn(PHONE_COLORS, name || "") ? PHONE_COLORS[name] : "");
   const lookOf = (tail, os, color) => ({ color: (tail && phoneColors[tail]) || color || (tail && toldColors[tail]) || undefined, os });
 
   function rememberColor(tail, color) {
@@ -3832,12 +3848,29 @@
     drawHero(heroPhone);
   }
 
+  // The panel opens under its button, or above it when there is no room below
+  const colorPanel = document.getElementById("colorPanel");
+  colorPanel.addEventListener("toggle", (e) => {
+    const button = document.getElementById("heroColor"), open = e.newState === "open";
+    button.setAttribute("aria-expanded", open);
+    if (!open) return;
+    const at = button.getBoundingClientRect(), tall = colorPanel.offsetHeight, below = at.bottom + 8;
+    colorPanel.style.left = Math.max(8, Math.min(at.left, innerWidth - colorPanel.offsetWidth - 8)) + "px";
+    colorPanel.style.top = Math.max(8, below + tall > innerHeight - 8 && at.top - tall - 8 > 8 ? at.top - tall - 8 : Math.min(below, innerHeight - tall - 8)) + "px";
+    (colorPanel.querySelector("input:checked") || colorPanel.querySelector("input")).focus({ preventScroll: true });
+  });
+  addEventListener("resize", () => colorPanel.hidePopover());
+  colorPanel.addEventListener("change", (e) => pickColor(e.target.value));
+  // Arrow keys try colors one by one, a click or Enter takes one
+  colorPanel.addEventListener("click", (e) => { if (e.detail && e.target.closest("label")) colorPanel.hidePopover(); });
+  colorPanel.addEventListener("keydown", (e) => { if (e.key === "Enter" && e.target.type === "radio") colorPanel.hidePopover(); });
+
   function drawHero(d) {
     const box = document.getElementById("heroPic"), title = d.device_title;
     const real = !!title && title !== "-" && !/No Phone/i.test(title) && d.device_name !== undefined;
     heroPhone = real ? d : null;
     if (real && d.tail && d.color) toldColors[d.tail] = d.color;
-    const os = real && d.kv_os !== "-" ? d.kv_os : "", look = lookOf(d.tail, os, d.color), hex = colorHex(look.color).split(" ")[0];
+    const os = real && d.kv_os !== "-" ? d.kv_os : "", look = lookOf(d.tail, os, d.color), color = colorOfPhone(d.device_name, look.color), hex = color ? color.hex : "";
     const of = JSON.stringify([real, d.device_name, look]);
     if (box.dataset.of !== of) {
       box.dataset.of = of;
@@ -3847,10 +3880,21 @@
     const card = box.closest(".hero-card");
     if (hex) card.style.setProperty("--glow", hex); else card.style.removeProperty("--glow");
     document.getElementById("heroOs").textContent = real ? os : "Plug in a phone to start";
-    document.getElementById("heroColor").hidden = !real || !d.tail;
-    const pick = document.getElementById("heroColorPick");
-    if (!pick.length && typeof PHONE_COLORS !== "undefined") pick.innerHTML = ["", ...Object.keys(PHONE_COLORS)].map(c => `<option value="${c}">${c || "Pick a color"}</option>`).join("");
-    pick.value = hex ? look.color : "";
+    const button = document.getElementById("heroColor"), grid = document.getElementById("colorGrid");
+    button.hidden = !real || !d.tail;
+    if (button.hidden) colorPanel.hidePopover();
+    document.getElementById("heroColorName").textContent = color ? color.name : "Pick a color";
+    button.style.setProperty("--c", hex || "conic-gradient(#e5484d, #f5a524, #46a758, #3b82f6, #8e4ec6, #e5484d)");
+    document.getElementById("colorReset").hidden = !phoneColors[d.tail];
+    // The colors this model was sold in. Models that are not known get the plain ones.
+    const sold = colorsOfPhone(real ? d.device_name : ""), list = sold.length ? sold : Object.entries(PHONE_COLORS).map(([name, hex]) => ({ name, hex }));
+    const all = !color || list.some(c => c.name === color.name) ? list : [...list, color], key = title + all.map(c => c.name).join();
+    if (grid.dataset.of !== key) {
+      grid.dataset.of = key;
+      document.getElementById("colorPanelFor").textContent = sold.length ? "Colors of the " + d.device_name : "Colors";
+      grid.innerHTML = all.map(c => `<label><input type="radio" name="phoneColor" value="${escHtml(c.name)}"><span class="swatch" style="--c:${c.hex}"></span>${escHtml(c.name)}</label>`).join("");
+    }
+    grid.querySelectorAll("input").forEach(i => { i.checked = !!color && i.value === color.name; });
     const chip = (id, text, warn) => {
       const el = document.getElementById(id);
       el.hidden = !text;

@@ -1,6 +1,6 @@
 // Pictures of phones: own drawings, no photos.
 // phonePic(name, look) returns the SVG text for a phone, for example "iPhone 13" or "Galaxy S24 Ultra".
-// look.color is a name from PHONE_COLORS. look.os, for example "iOS 18.1" or "Android 15", picks the
+// look.color is a color of that phone ("Sierra Blue") or a plain name from PHONE_COLORS. look.os, for example "iOS 18.1" or "Android 15", picks the
 // background on the screen: every system version has its own, so an old one can be told from a new one.
 // Everything is drawn in real millimetres, from the measurements of each phone.
 
@@ -11,6 +11,176 @@ const PHONE_COLORS = {
   Pink: "#f0c6cf", Red: "#b8202f", Burgundy: "#5e1f2f", Gold: "#ecd3b0", "Rose gold": "#e6c3bb", Orange: "#ee7c35",
   Yellow: "#f1d975", Cream: "#efe7d5", Bronze: "#b98a72", Titanium: "#b3ada3", Coral: "#ff7a64",
 };
+
+// The colors every model was sold in, by their own names. First match wins, so "S23 Ultra" is before "S23".
+// Behind the color code: the plain color the phone itself may report for it, where that can only mean this one.
+const PHONE_MODEL_COLORS = [
+  ["iPhone 5", "Space Gray #8e8f94 Gray, Silver #e3e4e5 Silver, Gold #d9c4a3 Gold"],
+  ["iPhone SE \\(1|iPhone 6s", "Space Gray #afafaf Gray, Silver #e4e4e4 Silver, Rose Gold #e6c7c2 Rose gold, Gold #f5ddc5 Gold"],
+  ["iPhone 6", "Space Gray #a9abb0 Gray, Silver #dfe0e2 Silver, Gold #e4d0b4 Gold"],
+  ["iPhone 7", "Black #2b2c30 Black, Jet Black #0c0c0e, Silver #dfe0e2 White, Gold #ecd5bb, Rose Gold #e6c3bb, Product Red #b0142a Red"],
+  ["iPhone 8", "Space Gray #3a3b3f Black, Silver #ecebe8 White, Gold #f0dccd, Product Red #a8101f Red"],
+  ["iPhone SE \\(2", "White #fafafa White, Black #3c4042 Black, Product Red #bf0013 Red"],
+  ["iPhone SE \\(3", "Midnight #232a31 Black, Starlight #faf6f2 White, Product Red #bf0013 Red"],
+  ["iPhone XR", "Black #2a2b2e Black, White #f3f3f1 White, Blue #4fa3d1 Blue, Yellow #f9d045 Yellow, Coral #ff6e5a Coral, Product Red #b41325 Red"],
+  ["iPhone XS", "Space Gray #3b3b3d Black, Silver #ecebe7 White, Gold #f4d3b4"],
+  ["iPhone X", "Silver #f2f1eb White, Space Gray #262529 Black"],
+  ["iPhone 11 Pro", "Midnight Green #4e5851, Space Gray #535150 Black, Silver #ebebe3 White, Gold #fad7bd"],
+  ["iPhone 11", "Purple #d1cdda, Yellow #ffe681, Green #aee1cd, Black #1f2020 Black, White #f9f6ef White, Product Red #ba0c2e Red"],
+  ["iPhone 12 Pro", "Pacific Blue #2e4755, Graphite #52514d Black, Silver #e3e4df White, Gold #fae7cf"],
+  ["iPhone 12", "Black #25212b Black, White #fbf7f4 White, Blue #023b63, Green #d8efd5, Purple #b7afe6, Product Red #d82e2e Red"],
+  ["iPhone 13 Pro", "Sierra Blue #a7c1d9, Graphite #54524f Black, Gold #fae7cf, Silver #f1f2ed White, Alpine Green #576856"],
+  ["iPhone 13", "Midnight #232a31 Black, Starlight #faf6f2 White, Blue #276787, Pink #faddd7, Green #394c38, Product Red #bf0013 Red"],
+  ["iPhone 14 Pro", "Deep Purple #594f63, Space Black #403e3d Black, Silver #f0f2f2 White, Gold #f4e8ce"],
+  ["iPhone 14", "Midnight #31353b Black, Starlight #f0ece6 White, Blue #bfcede, Purple #e7d6e9, Yellow #f5e488, Product Red #e11b2b Red"],
+  ["iPhone 15 Pro", "Natural Titanium #bab4a9, Blue Titanium #3d4555, White Titanium #f2f1eb White, Black Titanium #3f4042 Black"],
+  ["iPhone 15", "Black #3c4042 Black, Blue #d5dde0, Green #cfd9c9, Yellow #ece6c6, Pink #ebd0d2"],
+  ["iPhone 16e", "Black #3c4042 Black, White #fafafa White"],
+  ["iPhone 16 Pro", "Desert Titanium #bfa48f, Natural Titanium #c2bcb2, White Titanium #f2f1ed White, Black Titanium #3c3c3d Black"],
+  ["iPhone 16", "Ultramarine #9aadf6, Teal #b0d4d2, Pink #f2adda, White #fafafa White, Black #3c4042 Black"],
+  ["iPhone 17e", "Soft Pink #fce7e6, White #fafafa White, Black #494d50 Black"],
+  ["iPhone 17 Pro", "Cosmic Orange #f77e2d, Deep Blue #32374a, Silver #dcdddd White"],
+  ["iPhone 17", "Lavender #dfceea, Sage #a9b689, Mist Blue #96aed1, White #fafafa White, Black #2b2c2e Black"],
+  ["iPhone Air", "Sky Blue #d3e9f7, Light Gold #fffaf4, Cloud White #fefefe White, Space Black #262631 Black"],
+  ["iPhone 18 Pro", "Burgundy #4d1821, Glacier #e8f2ff, Silver #f7f7f7 White, Black #3c3c3c Black"],
+  ["iPhone Duo", "Star White #fafafa White, Night Sky #3c4042 Black"],
+
+  ["S7", "Black Onyx #2a2d33 Black, Gold Platinum #cbb58f Gold, White Pearl #f0efec White, Silver Titanium #b9bcc2 Silver, Pink Gold #e6c0b6 Pink, Blue Coral #8fb4d6 Blue"],
+  ["S8", "Midnight Black #202226 Black, Orchid Gray #85829a Violet/Lavender/Gray, Arctic Silver #c5c8cd Silver, Coral Blue #5f86ab Blue, Maple Gold #c9b79c Gold, Rose Pink #e3b9b8 Pink, Burgundy Red #5a2030 Red/Burgundy"],
+  ["S9", "Lilac Purple #8f7fb8 Violet/Lavender, Midnight Black #202226 Black, Titanium Gray #6b6f76 Gray, Coral Blue #3f7fb5 Blue, Sunrise Gold #cfa98f Gold, Burgundy Red #5a2030 Red/Burgundy, Ice Blue #b9d3e6 Light blue, Polaris Blue #2f4f8a Navy"],
+  ["S10 5G", "Crown Silver #b9c2cf Silver, Majestic Black #26282c Black, Royal Gold #d9bf94 Gold"],
+  ["S10e", "Prism Black #26282c Black, Prism White #eef1f3 White, Prism Blue #3f6fb0 Blue, Prism Green #3f7f74 Green, Canary Yellow #f0d048 Yellow, Flamingo Pink #ee8f8a Pink"],
+  ["S10\\+", "Prism Black #26282c Black, Prism White #eef1f3 White, Prism Blue #3f6fb0 Blue, Prism Green #3f7f74 Green, Prism Silver #c5ccd6 Silver, Flamingo Pink #ee8f8a Pink, Cardinal Red #b52234 Red, Ceramic Black #1a1b1d, Ceramic White #f4f4f2"],
+  ["S10", "Prism Black #26282c Black, Prism White #eef1f3 White, Prism Blue #3f6fb0 Blue, Prism Green #3f7f74 Green, Prism Silver #c5ccd6 Silver, Flamingo Pink #ee8f8a Pink, Cardinal Red #b52234 Red, Smoke Blue #7f93a8"],
+  ["S20 FE", "Cloud Navy #485167 Navy/Blue, Cloud Lavender #dfcce7 Lavender/Violet, Cloud Mint #b6cfcf Green/Light green, Cloud Red #b73438 Red, Cloud Orange #f4c19b Orange, Cloud White #f0f0f1 White"],
+  ["S20 Ultra", "Cosmic Gray #5e6366 Gray, Cosmic Black #2d2926 Black, Cloud White #fcfcff White"],
+  ["S20\\+", "Cosmic Gray #5e6366 Gray, Cosmic Black #2d2926 Black, Cloud Blue #a4c8e1 Light blue, Aura Blue #03257e Navy/Blue, Aura Red #f00c2d Red, Cloud White #fcfcff White"],
+  ["S20", "Cosmic Gray #5e6366 Gray, Cloud Blue #a4c8e1 Blue/Light blue, Cloud Pink #dbabba Pink, Cloud White #fcfcff White, Aura Red #f00c2d Red"],
+  ["S21 FE", "Graphite #666971 Gray/Black, White #fcfcff White, Lavender #ccccee Lavender/Violet, Olive #bab86c Olive/Green/Light green"],
+  ["S21 Ultra", "Phantom Black #111111 Black, Phantom Silver #ccccdd Silver, Phantom Titanium #808080 Titanium/Gray, Phantom Navy #222255 Navy/Blue, Phantom Brown #663333 Bronze"],
+  ["S21\\+", "Phantom Violet #9d91bd Violet/Lavender, Phantom Black #111111 Black, Phantom Silver #ccccdd Silver, Phantom Gold #eeccaa Gold, Phantom Red #ee0107 Red"],
+  ["S21", "Phantom Violet #9d91bd Violet/Lavender, Phantom Gray #666971 Gray, Phantom White #fcfcff White, Phantom Pink #ffccdd Pink"],
+  ["S22 Ultra", "Burgundy #5e2a38 Burgundy/Red, Phantom Black #24211d Black, Phantom White #e9e9e7 White, Green #4a5f56 Green/Olive, Graphite #6d7073 Gray, Sky Blue #b8c9e1 Light blue/Blue, Red #cc5853"],
+  ["S22", "Green #4c6562 Green/Olive, Phantom Black #24211d Black, Phantom White #e9e9e7 White, Pink Gold #e3d2cf Pink/Gold, Bora Purple #b4b5df Violet/Lavender, Graphite #6d7073 Gray, Sky Blue #b8c9e1 Light blue/Blue, Cream #ece1bd Cream"],
+  ["S23 FE", "Mint #d9e5d1 Green/Light green, Graphite #3e3e3e Gray/Black, Cream #f9f3e7 Cream/White, Purple #615c7a Violet/Lavender, Indigo #7f93ac Blue/Navy, Tangerine #dc9c6e Orange"],
+  ["S23 Ultra", "Green #595e57 Green/Olive, Phantom Black #232426 Black, Cream #f9f3e7 Cream/White, Lavender #eadee8 Lavender/Pink, Graphite #6b6c70 Gray, Lime #e3eabe Light green, Sky Blue #afbfd8 Light blue/Blue, Red #af4841 Red"],
+  ["S23", "Lavender #eadee8 Lavender/Pink, Phantom Black #232426 Black, Cream #f9f3e7 Cream/White, Green #595e57 Green/Olive, Graphite #6b6c70 Gray, Lime #e3eabe Light green"],
+  ["S24 Ultra", "Titanium Gray #c7c5c6 Gray/Titanium, Titanium Black #3e3e3e Black, Titanium Violet #615c7a Violet, Titanium Yellow #f4e9cb Yellow, Titanium Blue #cbd1df Blue/Light blue, Titanium Green #d9e5d1 Green/Light green, Titanium Orange #dc9c6e Orange"],
+  ["S24 FE", "Blue #d4e2f2 Blue/Light blue, Graphite #454545 Black, Gray #c7c5c6 Gray, Mint #d7ece3 Green/Light green, Yellow #f4e9cb Yellow"],
+  ["S24", "Amber Yellow #f4e9cb Yellow, Onyx Black #3e3e3e Black, Marble Gray #c7c5c6 Gray, Cobalt Violet #615c7a Violet, Jade Green #d9e5d1 Green/Light green, Sapphire Blue #cbd1df Blue/Light blue, Sandstone Orange #dc9c6e Orange"],
+  ["S25 Ultra", "Titanium Silverblue #8d9fbb Blue/Light blue, Titanium Gray #b3ac9e Gray/Titanium, Titanium Black #4b4a4c Black, Titanium Whitesilver #d9d9d7 Silver/White, Titanium Jetblack #343434, Titanium Jadegreen #a3ac9b Green/Light green, Titanium Pinkgold #ead2c6 Pink/Gold"],
+  ["S25 Edge", "Titanium Icyblue #c4d6e6 Light blue/Blue, Titanium Silver #d7d7d8 Silver, Titanium Jetblack #343434 Black"],
+  ["S25 FE", "Navy #3c5b8a Navy/Blue, Icyblue #c8d3df Light blue, Jetblack #343434 Black, White #e9e9e7 White"],
+  ["S25", "Icyblue #c8d3df Light blue, Mint #d3e8dd Green/Light green, Navy #3c5b8a Navy, Silver Shadow #a3a5a6 Silver/Gray, Blueblack #4c525c Black, Pinkgold #ead2c6 Pink/Gold, Coralred #ee6779 Red"],
+  ["S26 FE", "Pistachio #bdcfce Green/Light green, Blueberry #666e91 Blue/Navy, Graphite #494d53 Black/Gray, White #f3f5f7 White"],
+  ["S26", "Cobalt Violet #686883 Violet, Sky Blue #b2cbd9 Light blue/Blue, Black #4a4d53 Black, White #f3f5f7 White, Silver Shadow #c7c9ca Silver/Gray, Pink Gold #e9d2c5 Pink/Gold"],
+
+  ["Note ?8", "Midnight Black #202226 Black, Deep Sea Blue #2a3a5e Blue/Navy, Orchid Gray #85829a Violet/Lavender/Gray, Maple Gold #c9b79c Gold, Star Pink #e6bdbd Pink"],
+  ["Note ?9", "Ocean Blue #34508c Blue/Navy, Lavender Purple #a294bd Violet/Lavender, Metallic Copper #b98a72 Bronze/Gold, Midnight Black #202226 Black, Cloud Silver #c5c8cd Silver, Alpine White #f1f1ee White"],
+  ["Note ?10\\+", "Aura Glow #cfd8e6 Silver, Aura Black #1d1e22 Black, Aura White #f1f1ee White, Aura Blue #2f5fc0 Blue/Navy"],
+  ["Note ?10", "Aura Glow #cfd8e6 Silver, Aura Black #1d1e22 Black, Aura White #f1f1ee White, Aura Pink #e2a9b8 Pink, Aura Red #b5202f Red"],
+  ["Note ?20 Ultra", "Mystic Bronze #c69c87 Bronze/Gold, Mystic Black #26272a Black, Mystic White #f1efec White"],
+  ["Note ?20", "Mystic Green #b3c9ba Green/Light green, Mystic Bronze #c69c87 Bronze/Gold, Mystic Gray #7c7f85 Gray"],
+
+  ["Z Fold ?2", "Mystic Bronze #c69c87 Bronze/Gold, Mystic Black #26272a Black"],
+  ["Z Fold ?3", "Phantom Green #4d584f Green/Olive, Phantom Black #232426 Black, Phantom Silver #ccccd2 Silver"],
+  ["Z Fold ?4", "Graygreen #4d5a62 Green/Olive/Gray, Phantom Black #313131 Black, Beige #d5cdc0 Cream/Gold, Burgundy #997179 Burgundy/Red"],
+  ["Z Fold ?5", "Icy Blue #a9aec1 Light blue, Phantom Black #0f0e0c Black, Cream #f2eee3 Cream/White, Gray #d9d9d9 Gray, Blue #7b8ca5 Blue/Navy"],
+  ["Z Fold ?6", "Navy #3a4058 Navy/Blue, Silver Shadow #a3a5a6 Silver/Gray, Pink #ead6d8 Pink, Crafted Black #373737 Black, White #f4f4f4 White"],
+  ["Z Fold ?7", "Blue Shadow #3c5b8a Blue/Navy, Jet Black #4a4a4d Black, Silver Shadow #b0b7b9 Silver/Gray, Mint #c8dddd Green/Light green"],
+  ["Z Fold ?8 Ultra", "Violet Shadow #544b5b Violet, Graphite #5e6265 Black/Gray, Cream #ededeb Cream/White, Green Shadow #3a4e47 Green/Olive"],
+  ["Z Fold ?8", "Pistachio #abc5c1 Green/Light green, Lavender #bcb6ca Lavender/Violet, Graphite #5e6265 Black/Gray, Cream #ededeb Cream/White"],
+  ["Z TriFold", "Crafted Black #2d2e30 Black"],
+  ["Z Flip ?3", "Lavender #cbbbe0 Lavender/Violet, Cream #efe7d5 Cream, Green #4d584f Green/Olive, Phantom Black #232426 Black, Gray #9a9da3 Gray, White #f3f3f1 White, Pink #f0c6cf Pink"],
+  ["Z Flip ?4", "Bora Purple #d7d0e4 Violet/Lavender, Graphite #41424c Gray/Black, Pink Gold #dea193 Pink/Gold, Blue #abbcd5 Blue/Light blue"],
+  ["Z Flip ?5(?!G)", "Mint #cad9d3 Light green, Graphite #53565a Black, Cream #f0eae0 Cream/White, Lavender #d4c7d9 Lavender/Violet, Gray #c7c8ca Gray, Blue #6f8aad Blue/Navy, Green #749d8c Green, Yellow #f7d887 Yellow"],
+  ["Z Flip ?6", "Blue #cbdcee Blue/Light blue, Silver Shadow #a3a5a6 Silver/Gray, Yellow #f9e197 Yellow, Mint #c7e5d9 Green/Light green, Crafted Black #373737 Black, White #f4f4f4 White, Peach #fdae8f Orange"],
+  ["Z Flip ?7 FE", "Black #2b2c2e Black, White #f1f1ee White"],
+  ["Z Flip ?7", "Blue Shadow #2a3c68 Blue/Navy, Jet Black #1c1c1e Black, Coral Red #e66c6c Red, Mint #c3e7e3 Green/Light green"],
+  ["Z Flip ?8", "Pink #efc2e1 Pink, Graphite #5f6367 Black/Gray, Cream #f1f1ee Cream/White, Mint #e7efe7 Green/Light green"],
+  ["Z Flip 5G", "Mystic Bronze #c69c87 Bronze/Gold, Mystic Gray #7c7f85 Gray, Mystic White #f1efec White"],
+  ["Z Flip", "Mirror Purple #6c4a94 Violet/Lavender, Mirror Black #1d1e22 Black, Mirror Gold #d3b48c Gold"],
+
+  ["A05", "Light Green #c1d1a6 Light green/Green, Black #3b3d3f Black, Silver #dad9db Silver"],
+  ["A06 5G", "Black #161824 Black, Gray #8b8e8d Gray, Light Green #cad9d3 Light green/Green"],
+  ["A06", "Blue Black #161824 Black, Light Blue #d3dfe9 Light blue/Blue, Gold #dfcd9b Gold"],
+  ["A07", "Light Violet #b8bce6 Lavender/Violet, Black #252933 Black, Dark Green #093433 Green, Light Green #72b0bd Light green"],
+  ["A13", "Blue #c1ddec Blue/Light blue, Black #161824 Black, White #edeeec White, Peach #febe90 Orange/Pink"],
+  ["A14", "Dark Red #874f60 Burgundy/Red, Black #1c1c1e Black, Silver #c0c0c0 Silver, Light Green #c9dda2 Light green/Green"],
+  ["A15", "Blue Black #161824 Black, Blue #9aa9c7 Blue, Light Blue #edeeec Light blue, Yellow #f4f5b3 Yellow"],
+  ["A16", "Light Green #c2d5cf Light green/Green, Blue Black #161824 Black, Gold #e9e4c5 Gold, Light Gray #edeeec Gray"],
+  ["A17", "Blue #304561 Navy/Blue, Black #212721 Black, Gray #707071 Gray, Light Blue #afc7d3 Light blue"],
+  ["A23", "Blue #c1ddec Light blue/Blue, Black #161824 Black, White #edeeec White, Peach #febe90 Orange/Pink"],
+  ["A25", "Yellow #f4f5b3 Yellow, Blue Black #161824 Black, Blue #9aa9c7 Blue, Light Blue #edeeec Light blue"],
+  ["A26", "Mint #bae2d4 Light green/Green, Black #171717 Black, White #dee0df White, Peach Pink #f9b8a6 Pink/Orange"],
+  ["A27", "Light Pink #ffb6c1 Pink, Black #171717 Black, Blue #3c5b8a Blue/Navy, Light Green #c5e9ea Light green/Green"],
+  ["A32|A72", "Awesome Violet #b7b9d6 Violet/Lavender, Awesome Black #444e56 Black, Awesome White #edece5 White, Awesome Blue #68b8df Blue/Light blue"],
+  ["A52", "Awesome Violet #b7b9d6 Violet/Lavender, Awesome Black #444e56 Black, Awesome White #edece5 White, Awesome Blue #68b8df Blue/Light blue, Awesome Mint #c2d5cf Light green/Green"],
+  ["A33|A53", "Awesome Blue #c1ddec Light blue/Blue, Awesome Black #161824 Black, Awesome White #edeeec White, Awesome Peach #febe90 Orange/Pink"],
+  ["A34", "Awesome Lime #dcf1a6 Light green/Green, Awesome Graphite #202425 Black/Gray, Awesome Violet #8d8ad1 Violet/Lavender, Awesome Silver #c0c0c0 Silver"],
+  ["A54", "Awesome Lime #dcf1a6 Light green/Green, Awesome Graphite #202425 Black/Gray, Awesome Violet #8d8ad1 Violet/Lavender, Awesome White #ffffff White"],
+  ["A35|A55", "Awesome Iceblue #cbd9e7 Light blue/Blue, Awesome Navy #3e424b Navy/Black, Awesome Lilac #d4c7d9 Lavender/Violet/Pink, Awesome Lemon #e7e9a5 Yellow"],
+  ["A36", "Awesome Lavender #c6cce7 Lavender/Violet, Awesome Black #404145 Black, Awesome White #dad9db White, Awesome Lime #dfefdb Light green/Green"],
+  ["A37", "Awesome Lavender #c4bad8 Lavender/Violet, Awesome Charcoal #4a4a4a Black/Gray, Awesome Graygreen #2d3a35 Green/Olive, Awesome White #fafafa White"],
+  ["A51", "Prism Crush Blue #46c3df Blue/Light blue, Prism Crush Black #161824 Black, Prism Crush White #edeeec White, Prism Crush Pink #e27386 Pink"],
+  ["A71", "Prism Crush Silver #bbb9bc Silver, Prism Crush Black #161824 Black, Prism Crush Blue #46c3df Blue/Light blue, Prism Crush Pink #e27386 Pink"],
+  ["A73", "Awesome Mint #cfe6da Light green/Green, Awesome Gray #808080 Gray, Awesome White #ffffff White"],
+  ["A56", "Awesome Olive #9eada4 Olive/Green, Awesome Graphite #555557 Black, Awesome Light Gray #cfd1d1 Gray/Silver, Awesome Pink #eddee5 Pink"],
+  ["A57", "Awesome Icyblue #afc7d3 Light blue, Awesome Lilac #b8bce6 Lavender/Violet, Awesome Navy #304561 Navy/Blue, Awesome Gray #59565d Gray/Black"],
+
+  ["Pixel 10 Pro Fold", "Moonstone #7e8291 Gray/Blue, Jade #dde8ca Green"],
+  ["Pixel 9 Pro Fold|Pixel Fold", "Porcelain #ebe6df White, Obsidian #353938 Black"],
+  ["Pixel 11 Pro Fold", "Olive #8c9178 Green, Obsidian #2b2b2b Black"],
+  ["Pixel 11 Pro", "Canyon #f6a593 Orange/Pink, Olive #8c9178 Green, Fog #e9f3f0 White, Obsidian #2b2b2b Black"],
+  ["Pixel 11", "Hibiscus #d2186d Pink, Frost #babbd0 Blue, Pistachio #aba978 Green, Obsidian #2b2b2b Black"],
+  ["Pixel 10a", "Lavender #c9d1f8 Blue, Berry #f34656 Pink, Fog #e7efee White, Obsidian #2b2b2b Black"],
+  ["Pixel 10 Pro", "Jade #dde8ca Green, Moonstone #7e8291 Gray/Blue, Porcelain #eeeae3 White, Obsidian #2b2b2b Black"],
+  ["Pixel 10", "Indigo #5570ca Blue, Frost #d4daed White, Lemongrass #ddf09e Green, Obsidian #2b2b2b Black"],
+  ["Pixel 9a", "Iris #b3bcdf Blue, Peony #ff9ca9 Pink, Porcelain #eee9e8 White, Obsidian #343434 Black"],
+  ["Pixel 9 Pro", "Rose Quartz #f4ddec Pink, Hazel #949997 Gray/Green, Porcelain #f5f1ec White, Obsidian #343434 Black"],
+  ["Pixel 9", "Peony #ff9ca9 Pink, Wintergreen #d7ead7 Green, Porcelain #efebe8 White, Obsidian #343434 Black"],
+  ["Pixel 8 Pro", "Bay #9cccfa Blue, Obsidian #191919 Black, Porcelain #f7f7f7 White, Mint #cbf0ed Green"],
+  ["Pixel 8a", "Aloe #aefdc0 Green, Bay #a7d1fa Blue, Porcelain #e3ded9 White, Obsidian #3c4043 Black"],
+  ["Pixel 8", "Rose #f1ddd2 Pink, Hazel #8b8d8b Gray/Green, Obsidian #191919 Black, Mint #cbf0ed"],
+  ["Pixel 7a", "Sea #dceffb Blue, Charcoal #565656 Black/Gray, Snow #ededed White, Coral #fd7661 Orange"],
+  ["Pixel 7 Pro", "Hazel #898c8a Gray/Green, Snow #e7e7e7 White, Obsidian #252525 Black"],
+  ["Pixel 7", "Lemongrass #dfe3c4 Green, Snow #e7e7e7 White, Obsidian #252525 Black"],
+  ["Pixel 6 Pro", "Sorta Sunny #f5ecc8, Cloudy White #e1d6cc White, Stormy Black #323334 Black"],
+  ["Pixel 6a", "Sage #b9c6bb Green, Chalk #ececea White, Charcoal #4e4f51 Black/Gray"],
+  ["Pixel 6", "Kinda Coral #fde4d2 Orange/Pink, Sorta Seafoam #cce0de Green, Stormy Black #4e4f51 Black"],
+  ["Pixel 5a", "Mostly Black #3a4040 Black"],
+  ["Pixel 5", "Sorta Sage #b5c4b8 Green, Just Black #2b2c2e Black"],
+  ["Pixel 4a \\(5G", "Just Black #26282c Black, Clearly White #f1f1ee White"],
+  ["Pixel 4a", "Just Black #26282c Black, Barely Blue #a9c3dc Blue"],
+
+  ["OnePlus 8T", "Aquamarine Green #7fb8ae, Lunar Silver #c3c7cc"],
+  ["OnePlus 8", "Glacial Green #5c9f92, Onyx Black #1d1e22, Interstellar Glow #b98fae"],
+  ["OnePlus 9 Pro", "Morning Mist #b4b8bd, Pine Green #3f5b50, Stellar Black #232427"],
+  ["OnePlus 9", "Winter Mist #b9a9d3, Arctic Sky #a9c4dc, Astral Black #26282c"],
+  ["OnePlus 10", "Emerald Forest #3f5b50, Volcanic Black #26282c, Panda White #f1f1ee"],
+  ["OnePlus 11", "Eternal Green #2f4a40, Titan Black #26282c"],
+  ["OnePlus 12", "Flowy Emerald #4f7568, Silky Black #232427"],
+  ["OnePlus 13", "Midnight Ocean #2f4368, Black Eclipse #232427, Arctic Dawn #eceae5"],
+  ["OnePlus 15", "Sand Storm #c9b9a8, Infinite Black #232427, Ultra Violet #a79fc4"],
+  ["OnePlus Nord N30", "Chromatic Gray #5b6470"],
+].map(([names, list]) => [new RegExp("(?:" + names + ")(?!\\d)", "i"), list.split(", ").map(c => { const [, name, hex, plain] = /^(.+) (#\w{6}) ?(.*)$/.exec(c); return { name, hex, plain: plain ? plain.split("/") : [] }; })]);
+
+// The colors of a phone, for the list to pick from. Empty when they are not known.
+const colorsOfPhone = (name) => (PHONE_MODEL_COLORS.find(row => row[0].test(name || "")) || [0, []])[1];
+// One color of a phone: by its own name ("Midnight") or by the plain one the phone reports ("Black").
+// A plain color this model was not sold in stays what it is, nothing is guessed.
+function colorOfPhone(name, color) {
+  if (!color) return null;
+  const list = colorsOfPhone(name), like = list.filter(c => c.name.endsWith(" " + color));
+  const own = list.find(c => c.name === color) || list.find(c => c.plain.includes(color)) || (like.length === 1 ? like[0] : null);
+  return own || (Object.hasOwn(PHONE_COLORS, color) ? { name: color, hex: PHONE_COLORS[color], plain: [] } : null);
+}
+// The color a phone is drawn in when its own is not known: the one of its colors nearest to the usual picture
+function usualColor(name, usual) {
+  const far = (c) => [1, 3, 5].reduce((sum, i) => sum + (parseInt(c.hex.slice(i, i + 2), 16) - parseInt(usual.slice(i, i + 2), 16)) ** 2, 0);
+  return colorsOfPhone(name).reduce((best, c) => (!best || far(c) < far(best) ? c : best), null) || { name: "", hex: usual, plain: [] };
+}
+const galleryColor = (name) => usualColor(name, PHONE_ROWS.find(row => row[0].test(name || ""))[8]).name;
 
 // Every row: which names, width, height, corner, camera, front, back finish, frame, color, first system,
 // and for phones that open like a book the width when open. First match wins.
@@ -100,7 +270,7 @@ const PHONE_ROWS = [
   ["S24", 70.6, 147, 11.5, "tri", "hole 1.7 1.8", "frost", "alu", "#f0d993", "a14"],
   ["S25 Ultra", 77.6, 162.8, 6.5, "ultra", "hole 1.4 1.5", "frost", "ti", "#a9b7c6", "a15"],
   ["S25 Edge", 75.6, 158.2, 11.5, "edge2", "hole 1.7 1.8", "frost", "ti", "#cddbe6", "a15"],
-  ["S25 FE", 76.6, 161.3, 11.5, "tri", "hole 2.2 2.6", "gloss", "alu", "#2f3f63", "a16"],
+  ["S25 FE", 76.6, 161.3, 11.5, "tri", "hole 2.2 2.6", "gloss", "alu", "#3c5b8a", "a16"],
   ["S25\\+", 75.8, 158.4, 11.5, "tri", "hole 1.7 1.8", "frost", "alu", "#d4ecdf", "a15"],
   ["S25", 70.5, 146.9, 11.5, "tri", "hole 1.7 1.8", "frost", "alu", "#c1dbee", "a15"],
   ["S26 Ultra", 78.1, 163.6, 9.5, "ultraPill", "hole 1.4 1.5", "frost", "alu", "#686883", "a16"],
@@ -126,7 +296,7 @@ const PHONE_ROWS = [
   ["Z TriFold", 75, 159.2, 4, "fold6", "bookR 2.6", "matte", "alu", "#26282c", "a16", 160],
   ["Z Flip ?3", 72.2, 166, 8.5, "flip3", "hole 2.7 2.7", "frost", "alu", "#cbbbe0", "a11"],
   ["Z Flip ?4", 71.9, 165.2, 8.5, "flip3", "hole 2.4 2.4", "frost", "alu", "#b3a5d0", "a12"],
-  ["Z Flip ?5", 71.9, 165.1, 8.5, "flip5", "hole 2.2 2.2", "gloss", "alu", "#cfe6da", "a13"],
+  ["Z Flip ?5(?!G)", 71.9, 165.1, 8.5, "flip5", "hole 2.2 2.2", "gloss", "alu", "#cfe6da", "a13"],
   ["Z Flip ?6", 71.9, 165.1, 9, "flip5", "hole 2.2 2.2", "frost", "alu", "#c4d6ea", "a14"],
   ["Z Flip ?7", 75.2, 166.7, 9.5, "flip7", "hole 1.6 1.6", "frost", "alu", "#3a5287", "a16"],
   ["Z Flip ?8", 75.4, 166.9, 9.5, "flip7", "hole 1.6 1.6", "frost", "alu", "#efc2e1", "a17"],
@@ -137,7 +307,7 @@ const PHONE_ROWS = [
   ["A07", 77.4, 167.4, 9, "pillA2", "drop 2.6 6", "matte", "pl", "#b8bce6", "a15"],
   ["A13 5G", 76.5, 164.5, 9, "tri", "drop 2.6 6.5", "matte", "pl", "#26282c", "a11"],
   ["A13", 76.5, 165.1, 9, "quad0", "dropU 2.6 5.5", "shine", "pl", "#b5d3ea", "a12"],
-  ["A14", 78, 167.7, 9, "tri", "drop 2.6 6.5", "lines", "pl", "#5a2b35", "a13"],
+  ["A14", 78, 167.7, 9, "tri", "drop 2.6 6.5", "lines", "pl", "#874f60", "a13"],
   ["A15", 76.8, 160.1, 9, "tri", "dropU 2.6 5.5", "shine", "pl", "#2f3850", "a14"],
   ["A16", 77.9, 164.4, 9, "triSlab", "dropU 2.4 5", "shine", "pl", "#bcd9c9", "a14"],
   ["A17", 77.9, 164.4, 9, "pillA", "dropU 2.4 5", "matte", "pl", "#304561", "a15"],
@@ -574,8 +744,10 @@ function phFinish(finish, w, h, color) {
 let phonePicCount = 0;
 
 function phonePic(name, look = {}) {
-  const [, w, h, corner, camera, front, finish, frame, usual, system, open, tone] = PHONE_ROWS.find(row => row[0].test(name || ""));
-  const picked = Object.hasOwn(PHONE_COLORS, look.color || "") ? PHONE_COLORS[look.color] : "", color = picked || usual, id = "ph" + (++phonePicCount);
+  const [, w, h, corner, camera, front, finish, frame, usual, system, open, gold] = PHONE_ROWS.find(row => row[0].test(name || ""));
+  const color = (colorOfPhone(name, look.color) || usualColor(name, usual)).hex, id = "ph" + (++phonePicCount);
+  // The gold camera of the S21 comes with Phantom Violet only
+  const tone = color === "#9d91bd" ? gold : "";
   // The newest background that is not newer than the system on the phone
   const os = /(\d+)/.exec(/^(iOS|Android) \d/.test(look.os || "") ? look.os : ""), kind = system[0];
   const known = { i: [7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 26, 27], a: [6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17], p: [10, 11, 12, 13, 14, 15, 16, 17], o: [10, 11, 12, 13, 14, 15, 16] }[kind];
@@ -593,7 +765,7 @@ function phonePic(name, look = {}) {
   const seam = /alu|steel|ti/.test(frame) ? [[0, h * .115], [w - 1, h * .115], [0, h * .885], [w - 1, h * .885]].map(([x, y]) => phBox(x, y, 1, .8, 0, phMix(base, "#6a6d72", .45))).join("") : "";
   // Metal cannot let radio waves through: glass strips on the 5s, plastic bands on the 6, a line along the edge on the 7
   const dark = phBright(color) < .3, strip = phMix(color, dark ? "#000000" : "#ffffff", .5);
-  const bands = finish !== "metal" ? "" : camera === "one5" ? [[0, 14.6], [h - 13.4, 13.4]].map(([y, l]) => phBox(0, y, w, l, 0, dark || color === PHONE_COLORS.Gray ? "#1d1e21" : "#f3f1ee") + phBox(0, y, w, l, 0, "url(#phGloss)", 'fill-opacity=".5"')).join("")
+  const bands = finish !== "metal" ? "" : camera === "one5" ? [[0, 14.6], [h - 13.4, 13.4]].map(([y, l]) => phBox(0, y, w, l, 0, dark || color === "#8e8f94" || color === "#afafaf" ? "#1d1e21" : "#f3f1ee") + phBox(0, y, w, l, 0, "url(#phGloss)", 'fill-opacity=".5"')).join("")
     : /^iPhone 7/.test(name) ? `<path d="M0 12.4Q1.4 2 11 2H${w - 11}Q${w - 1.4} 2 ${w} 12.4M0 ${h - 12.4}Q1.4 ${h - 2} 11 ${h - 2}H${w - 11}Q${w - 1.4} ${h - 2} ${w} ${h - 12.4}" fill="none" stroke="${strip}" stroke-width=".9"/>`
     : [17.4, h - 18.8].map(y => phBox(0, y, w, 1.4, 0, strip)).join("");
   const back = phBox(0, 0, w, h, corner, `url(#${id}f)`) + (seam && finish !== "curve" ? seam : "") + phBox(.2, .2, w - .4, h - .4, corner - .2, "none", 'stroke="url(#phEdge)" stroke-width=".4"')
