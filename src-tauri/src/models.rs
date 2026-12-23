@@ -156,9 +156,9 @@ pub fn resolve_marketing_name(
 
     if let Some(mc) = model_code {
         let norm = mc.trim().to_uppercase().replace(' ', "-");
-        let stripped = norm.strip_prefix("SM-").unwrap_or(&norm);
+        // Only with SM-: a Nothing Phone (2) is an "A065", which is not a Galaxy A06.
         // get(), not [..4]: a model name in another script would stop the app
-        if let Some(found) = stripped.get(..4).and_then(lookup_offline_samsung) {
+        if let Some(found) = norm.strip_prefix("SM-").and_then(|m| m.get(..4)).and_then(lookup_offline_samsung) {
             return Some(found.to_string());
         }
     }
@@ -254,6 +254,14 @@ pub fn infer_user_label(phone_name: &str, explicit_input: &str) -> String {
 pub fn serial_tail(serial: &str) -> String {
     let all: Vec<char> = serial.trim().chars().collect();
     all[all.len().saturating_sub(4)..].iter().collect()
+}
+
+/// "Galaxy S25 #2" is only the second one in the list right now, not its name
+pub fn without_number(name: &str) -> &str {
+    match name.rsplit_once(" #") {
+        Some((plain, n)) if !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()) => plain,
+        _ => name,
+    }
 }
 
 /// The body color, from the letters behind the model in Samsung's product code:
@@ -372,6 +380,13 @@ mod tests {
         assert_eq!(format_storage_tier(16.0), "16 GB"); // iPhone 6
         assert_eq!(format_storage_tier(24.5), "32 GB");
         assert_eq!(format_storage_tier(110.0), "128 GB");
+    }
+
+    #[test]
+    fn list_numbers_are_not_part_of_the_name() {
+        for (name, plain) in [("Galaxy S25 #2", "Galaxy S25"), ("Galaxy S25", "Galaxy S25"), ("Shop #A", "Shop #A"), ("Phone #", "Phone #")] {
+            assert_eq!(without_number(name), plain);
+        }
     }
 
     #[test]

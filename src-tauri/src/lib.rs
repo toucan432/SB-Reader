@@ -497,7 +497,7 @@ fn build_overview_payload(phone_name: &str, t: &Telemetry, temp_unit: &str) -> V
         (_, _, Some(cc), Some(lvl)) if lvl >= 5 => {
             let est_full = (cc as f64 / (lvl as f64 / 100.0)).round() as i64;
             (
-                format!("{} mAh ({}%)", cc, lvl),
+                format!("{} mAh at {}% charge", cc, lvl),
                 format!("{} / {} mAh", cc, est_full),
             )
         }
@@ -670,7 +670,7 @@ fn save_and_push_scan(
     let user_dir = projects_dir.join(format!(
         "User_{}_{}",
         sanitize_filename(user_label),
-        model_slug(phone_name)
+        model_slug(models::without_number(phone_name))
     ));
     let _ = fs::create_dir_all(&user_dir);
 
@@ -763,7 +763,7 @@ fn save_and_push_scan(
                 full_log: full_log.clone(),
                 scan,
             };
-            st.device_cache.insert(adb_serial.to_string(), entry.clone());
+            // Not by its address: over Wi-Fi another phone can get the same one
             st.device_cache.insert(key.to_string(), entry);
         }
         on_screen.then(|| st.label_box.clone())
@@ -934,6 +934,10 @@ fn do_refresh_devices(
             for d in &devs {
                 st.device_order.push(d.name.clone());
                 st.detected_devices.insert(d.name.clone(), d.clone());
+            }
+            // Names like "Galaxy S25 #2" move up when another one is unplugged
+            if let Some(same) = devs.iter().find(|d| Some(&d.serial) == prev_serial.as_ref()) {
+                st.selected_device = same.name.clone();
             }
             let cur_usb_serials: HashSet<String> = devs
                 .iter()
@@ -1299,8 +1303,7 @@ fn select_device(app: AppHandle, state: State<'_, AppState>, name: String) {
         // By serial only: names like "Galaxy S25 #2" move from phone to phone
         let cached = st
             .device_cache
-            .get(&c.serial)
-            .or_else(|| st.device_cache.get(&phone_key(&c.serial, &c.hw_serial)))
+            .get(&phone_key(&c.serial, &c.hw_serial))
             .cloned();
         st.show_phone(&c);
         if let Some(hit) = cached.as_ref() {
@@ -1408,7 +1411,7 @@ fn cancel_scan(app: AppHandle, state: State<'_, AppState>) {
 
 #[tauri::command]
 async fn poll_live_once(state: State<'_, AppState>) -> Result<Value, String> {
-    let (serial, prev_cpu, is_ua_known, max_mah_hint, iphone) = {
+    let (serial, prev_cpu, is_ua_known, max_mah_hint, iphone, samsung) = {
         let st = state.inner.lock().unwrap();
         if st.scanning {
             return Ok(json!({ "ok": false, "busy": true }));
@@ -1430,6 +1433,7 @@ async fn poll_live_once(state: State<'_, AppState>) -> Result<Value, String> {
             st.live_ua_serials.contains(&dev.serial) || dev.brand == "pixel",
             mm,
             is_iphone(dev),
+            dev.brand == "samsung",
         )
     };
 
@@ -1471,9 +1475,11 @@ async fn poll_live_once(state: State<'_, AppState>) -> Result<Value, String> {
     st.live_prev_cpu = new_cpu;
 
     if let Some(rc) = sample.raw_current {
-        if sample.raw_is_ua || rc.abs() > 8500 {
+        // Samsung gives mA here, and its fast charging can go past 8500
+        if !samsung && (sample.raw_is_ua || rc.abs() > 8500) {
             st.live_ua_serials.insert(serial.clone());
-        } else if is_ua_known && sample.current_ma.is_some() {
+        }
+        if !sample.raw_is_ua && (is_ua_known || st.live_ua_serials.contains(&serial)) {
             let ma = normalize_current_ma(rc, &sample.status, true);
             sample.current_ma = Some(ma);
             if let Some(vv) = sample.voltage_v {
@@ -1790,19 +1796,14 @@ fn browse_local(app: AppHandle, state: State<'_, AppState>) {
             let Ok(target) = fp.into_path() else {
                 return;
             };
-            let (phone, seq) = {
+            let seq = {
                 let mut st = inner_arc.lock().unwrap();
                 if st.scanning {
                     return;
                 }
                 st.scanning = true;
                 st.scan_seq += 1;
-                let phone = if st.selected_device.is_empty() {
-                    "Local_Phone".to_string()
-                } else {
-                    st.selected_device.clone()
-                };
-                (phone, st.scan_seq)
+                st.scan_seq
             };
             emit_ui(&app_cb, "setBusy", vec![json!(true)]);
             emit_ui(
@@ -1817,8 +1818,10 @@ fn browse_local(app: AppHandle, state: State<'_, AppState>) {
                 ))],
             );
             std::thread::spawn(move || {
-                match parse_dumpstate_archive_or_file(Path::new(&target), Some(&phone)) {
+                match parse_dumpstate_archive_or_file(Path::new(&target), None) {
                     Ok(parsed) => {
+                        // Only the file knows its phone, not the one plugged in
+                        let phone = parsed.marketing_name.clone().unwrap_or_else(|| "Unknown phone".into());
                         save_and_push_scan(&app_cb, &inner_arc, seq, &phone, "", LOG_FILE, parsed);
                     }
                     Err(err) => {
@@ -2063,7 +2066,8 @@ fn install_update(app: AppHandle, state: State<'_, AppState>) {
         emit_ui(&app, "onUpdateInstall", vec![json!({ "ok": false, "error": "Check for updates first." })]);
         return;
     };
-    if info.download_url.is_empty() {
+    // Without a checksum the file cannot be checked, so the user gets the page instead
+    if info.download_url.is_empty() || info.sha256.is_empty() {
         if !info.release_url.is_empty() {
             let _ = open::that(&info.release_url);
             emit_ui(&app, "onUpdateInstall", vec![json!({ "ok": true, "opened_browser": true })]);
@@ -2230,10 +2234,10 @@ async fn samsung_latest(id: String) -> Value {
 /// Installs the newest version and keeps the data. Without an id it finishes the
 /// flash that was cut off.
 #[tauri::command]
-async fn samsung_flash(app: AppHandle, id: String) -> Value {
+async fn samsung_flash(app: AppHandle, id: String, confirmed: bool) -> Value {
     off_thread(move || {
         let say = |v| emit_ui(&app, "restoreStep", vec![restore::about("samsung", v)]);
-        if id.is_empty() { samsung::finish(&say)? } else { samsung::flash(&id, &say)? }
+        if id.is_empty() { samsung::finish(confirmed, &say)? } else { samsung::flash(&id, &say)? }
         Ok(Value::Null)
     })
     .await

@@ -7,7 +7,7 @@
 // Plain color names, as the program reads them from the phone
 const PHONE_COLORS = {
   Black: "#26282c", Gray: "#7b7f86", White: "#f1f1ee", Silver: "#d3d6da", Blue: "#4a7fc0", "Light blue": "#b5d3ea",
-  Navy: "#2b3a5c", Green: "#5f8a73", "Light green": "#c3dfc9", Olive: "#7f8566", Lavender: "#cdbfe3", Violet: "#7a659f",
+  Navy: "#2b3a5c", Green: "#5f8a73", "Light green": "#c3dfc9", Mint: "#bfe3d2", Olive: "#7f8566", Lavender: "#cdbfe3", Violet: "#7a659f",
   Pink: "#f0c6cf", Red: "#b8202f", Burgundy: "#5e1f2f", Gold: "#ecd3b0", "Rose gold": "#e6c3bb", Orange: "#ee7c35",
   Yellow: "#f1d975", Cream: "#efe7d5", Bronze: "#b98a72", Titanium: "#b3ada3", Coral: "#ff7a64",
 };

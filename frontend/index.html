@@ -375,6 +375,14 @@
   .top-right > .conn-badge { flex-shrink: 1; min-width: 30px; max-width: 300px; }
   .topbar { gap: 6px; }
   .nav-tabs { flex-shrink: 1; }
+  @media (max-width: 1000px) { .nav-tab { padding: 0 7px; } }
+  /* Large fonts or a small window: the phone's state gets its own row */
+  @media (max-width: 900px) {
+    .topbar { height: auto; flex-wrap: wrap; gap: 0; }
+    .top-right { flex: 1 1 100%; height: 40px; justify-content: flex-end; }
+    .nav-tabs { order: 2; flex: 1 1 100%; height: 36px; gap: 2px; }
+    .nav-tab { padding: 0 5px; }
+  }
   #connLbl { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
   .conn-dot { flex-shrink: 0; }
 
@@ -1723,7 +1731,7 @@
           </div>
         </div>
         <div class="ring">
-          <svg viewBox="0 0 120 120" aria-hidden="true"><circle class="ring-bg" cx="60" cy="60" r="52"/><circle id="ringFill" class="ring-fill" cx="60" cy="60" r="52" pathLength="100"/></svg>
+          <svg viewBox="0 0 120 120" aria-hidden="true"><circle class="ring-bg" cx="60" cy="60" r="52"/><circle id="ringFill" class="ring-fill none" cx="60" cy="60" r="52" pathLength="100"/></svg>
           <div id="healthBig" class="health-num">-</div>
           <div id="gradePill" class="grade-pill">Battery Health</div>
         </div>
@@ -2140,15 +2148,16 @@
         <div id="bkList"></div>
         <details class="rs-note"><summary>What is in a backup?</summary>Photos, messages, contacts, settings and app data. Apps come from the App Store again. Saved passwords and Health data are only in it when a backup password is set on the iPhone. The files are private: delete them when the customer has the phone back.</details>
       </div>
-      <dialog id="bkDialog" class="rs-ask">
-        <div class="tbl-title" id="bkDialogTitle"></div>
-        <div id="bkDialogText" class="rs-note"></div>
-        <div class="btn-group">
-          <button class="btn" autofocus onclick="rsEl('bkDialog').close()">Cancel</button>
-          <button id="bkDialogYes" class="btn btn-danger"></button>
-        </div>
-      </dialog>
     </section>
+
+    <dialog id="bkDialog" class="rs-ask">
+      <div class="tbl-title" id="bkDialogTitle"></div>
+      <div id="bkDialogText" class="rs-note"></div>
+      <div class="btn-group">
+        <button class="btn" autofocus onclick="rsEl('bkDialog').close()">Cancel</button>
+        <button id="bkDialogYes" class="btn btn-danger"></button>
+      </div>
+    </dialog>
 
     <!-- STRUCTURED LOG TAB -->
     <section id="page-log" class="page">
@@ -2569,6 +2578,15 @@
     drawLiveCharts();
   }
 
+  // Another phone: nothing of the last one may stay
+  function clearLiveValues() {
+    ["lvLevel", "lvLevelSub", "lvPower", "lvCurr", "lvVolt", "lvTemp", "lvCpuTxt", "lvRamTxt", "lvEtaTxt"].forEach(id => {
+      document.getElementById(id).textContent = "-";
+    });
+    ["lvCpuFill", "lvRamFill"].forEach(id => { document.getElementById(id).style.width = "0%"; });
+    document.getElementById("lvEtaSub").textContent = "Based on live draw";
+  }
+
   // toFixed() that never shows "-0.0" for values that round to zero
   function fmtNum(v, decimals) {
     const s = v.toFixed(decimals);
@@ -2892,6 +2910,8 @@
   function switchTab(tab) {
     if (tab === "guide") drawGallery();
     const prevTab = activeTab;
+    // A question left open would block every click, unseen
+    if (tab !== prevTab) document.querySelectorAll("dialog[open]").forEach(d => d.close());
     activeTab = tab;
     document.querySelectorAll(".nav-tab").forEach(b => b.classList.toggle("active", b.dataset.tab === tab));
     document.querySelectorAll(".page").forEach(p => p.classList.toggle("active", p.id === "page-" + tab));
@@ -2927,7 +2947,7 @@
     backup_start: (a) => ({ id: a[0] || "" }),
     backup_put: (a) => ({ id: a[0] || "", source: a[1] || "", live: a[2] === true, password: a[3] || null, confirmed: a[4] === true }),
     samsung_latest: (a) => ({ id: a[0] || "" }),
-    samsung_flash: (a) => ({ id: a[0] || "" }),
+    samsung_flash: (a) => ({ id: a[0] || "", confirmed: !!a[1] }),
     restore_start: (a) => ({ ids: a[0] || [], choice: a[1] || "", confirmed: a[2] === true }),
     check_for_updates: (a) => ({ repoOverride: a[0] !== undefined ? a[0] : null }),
   };
@@ -3284,6 +3304,8 @@
   async function rsCheck() {
     if (rsBusy || rsLoading) return;
     rsLoading = true;
+    smNewest = {};
+    smLooked = 0;
     if (rsEl("rsAsk").open) rsEl("rsAsk").close();
     rsNote("rsPhoneNote", "");
     rsRadio("erase").checked = false;
@@ -3498,14 +3520,18 @@
     rsEl("bkList").innerHTML = !bkSaved.length ? `<div class="rs-note">None yet.</div>`
       : `<div class="bk-tiles">${bkSaved.map((b, n) => tile(b.model, escHtml(b.name) + (b.locked ? '<span class="val-pill">Password</span>' : ""), [`${b.model}, iOS ${b.ios}`, `${b.date}, ${rsGb(b.size)}`], `<button class="btn" onclick="bkDelete(${n})"${off}>Delete</button>`, { os: "iOS " + b.ios })).join("")}</div>`;
     // Keep what was picked while the list is refreshed
+    // and never put another phone in the place of one that is gone for a moment
     const good = bkPhones.filter(p => !p.error), keep = (id, options) => {
-      const box = rsEl(id), was = box.value;
+      const box = rsEl(id), want = box.value || box.dataset.want || "", there = options.some(([v]) => v === want);
+      if (want && !there) options.unshift(["", "Pick an iPhone"]);
       box.innerHTML = options.map(([v, t]) => `<option value="${v}">${escHtml(t)}</option>`).join("");
-      if (options.some(([v]) => v === was)) box.value = was;
+      box.value = there ? want : options.length ? options[0][0] : "";
+      return !want;
     };
     keep("bkFrom", [...good.map(p => ["live:" + p.id, bkWho(p)]), ...bkSaved.map(b => ["saved:" + b.id, `Backup of ${b.name}, ${b.date}`])]);
-    keep("bkTo", good.map(p => [p.id, bkWho(p)]));
-    if (rsEl("bkFrom").value === "live:" + rsEl("bkTo").value && good.length > 1) rsEl("bkTo").value = good.find(p => "live:" + p.id !== rsEl("bkFrom").value).id;
+    const first = keep("bkTo", good.map(p => [p.id, bkWho(p)]));
+    if (first && rsEl("bkFrom").value === "live:" + rsEl("bkTo").value && good.length > 1) rsEl("bkTo").value = good.find(p => "live:" + p.id !== rsEl("bkFrom").value).id;
+    ["bkFrom", "bkTo"].forEach(id => { if (rsEl(id).value) rsEl(id).dataset.want = rsEl(id).value; });
     rsShow("bkMove", !bkBusy && good.length > 0 && (good.length > 1 || bkSaved.length > 0));
     rsEl("bkCheckBtn").disabled = bkBusy;
     bkForm();
@@ -3522,7 +3548,7 @@
     rsEl("bkFromPic").innerHTML = phonePic(from ? from.name : p.saved ? p.saved.model : "iPhone", from ? bkLook(from) : p.saved ? { os: "iOS " + p.saved.ios } : {});
     rsEl("bkToPic").innerHTML = phonePic(p.to ? p.to.name : "iPhone", p.to ? bkLook(p.to) : {});
     rsShow("bkPassBox", !!p.live || !!(p.saved && p.saved.locked));
-    rsEl("bkGo").disabled = bkBusy || !p.to || same || p.to.find_my === true;
+    rsEl("bkGo").disabled = bkBusy || !p.to || !(p.live || p.saved) || same || p.to.find_my === true;
     rsNote("bkMoveNote", same ? "Pick two different iPhones, or a backup."
       : p.to && p.to.find_my === true ? "Find My is on. Turn it off on the iPhone that receives the data: Settings, your name, Find My."
       : p.live ? "Everything on the second iPhone is replaced." : "", p.to && p.to.find_my === true ? "err" : "");
@@ -3538,7 +3564,7 @@
 
   function bkAsk() {
     const p = bkPicked();
-    if (!p.to) return;
+    if (!p.to || !(p.live || p.saved)) return;
     bkQuestion(`Replace everything on ${bkWho(p.to)}?`, "What is on this iPhone now is replaced by the other data. This cannot be undone. Keep both the iPhone and the PC on until it is done.", "Replace and start",
       () => bkRun("backup_put", p.to.id, p.id, p.live, rsEl("bkPass").value, true));
   }
@@ -3607,7 +3633,7 @@
 
   function smDraw() {
     rsShow("smCard", !rsBusy && (smPhones.length > 0 || !!smOpen));
-    const open = smOpen ? `<div class="rs-phone">${phonePic(smOpen.name)}<div class="rs-id"><div class="rs-name">${escHtml(smOpen.name)}<span class="val-pill warn">Not finished</span></div><div class="rs-ios">The last flash was cut off. Plug in the same phone to finish it.</div></div><button class="btn btn-primary rs-start" onclick="smFlash(-1)">Finish flash</button></div>` : "";
+    const open = smOpen ? `<div class="rs-phone">${phonePic(smOpen.name)}<div class="rs-id"><div class="rs-name">${escHtml(smOpen.name)}<span class="val-pill warn">Not finished</span></div><div class="rs-ios">The last flash was cut off. Plug in the same phone to finish it.</div></div><button class="btn btn-primary rs-start" onclick="smFinish()">Finish flash</button></div>` : "";
     rsEl("smPhones").innerHTML = open + smPhones.map((p, n) => {
       const r = smNewest[p.id], now = `Android ${escHtml(p.android)}, ${escHtml(p.version)}`;
       const line = p.block ? escHtml(p.block)
@@ -3633,9 +3659,9 @@
       Object.keys(smNewest).filter(id => !smPhones.some(p => p.id === id)).forEach(id => delete smNewest[id]);
       rsShow("rsEmpty", !rsPhones.length && !rsBusy && !smPhones.length && !smOpen);
       smDraw();
-      await Promise.all(smPhones.filter(p => !p.block && !smNewest[p.id]).map(async p => {
+      await Promise.all(smPhones.filter(p => !p.block && (!smNewest[p.id] || smNewest[p.id].retry < Date.now())).map(async p => {
         const got = await rsCall("samsung_latest", p.id);
-        smNewest[p.id] = got.ok ? got.data : { error: got.error };
+        smNewest[p.id] = got.ok ? got.data : { error: got.error, retry: Date.now() + 30000 };
       }));
       smDraw();
     }
@@ -3644,12 +3670,19 @@
   }
   setInterval(smWatch, 1000);
 
+  // In download mode a phone does not say which one it is
+  function smFinish() {
+    if (rsBusy || rsLoading || !smOpen) return;
+    bkQuestion(`Is this the ${smOpen.name}?`, `The files are for ${smOpen.model}. On any other phone they can stop it from starting. Go on only if the phone on the Downloading screen is the one whose flash was cut off.`, "Yes, finish flash", () => smFlash(-1));
+  }
+
   async function smFlash(n) {
     const p = n < 0 ? smOpen : smPhones[n];
     if (rsBusy || rsLoading || !p) return;
     rsBegin([{ id: "samsung", samsung: true, name: p.name, model: p.model }], "Do not unplug the phone, and leave the PC on. It restarts and shows a Downloading screen.", true);
-    const res = await rsCall("samsung_flash", n < 0 ? "" : p.id);
-    if (!res.ok || !rsRuns.samsung.ended) rsStep({ id: "samsung", end: "failed", stage: "untouched", text: res.error || "The flash stopped unexpectedly.", next: res.ok ? "" : "Nothing on the phone was changed." });
+    const res = await rsCall("samsung_flash", n < 0 ? "" : p.id, n < 0);
+    const run = rsRuns.samsung;
+    if (run && !run.ended) rsStep({ id: "samsung", end: "failed", stage: "untouched", text: res.error || "The flash stopped unexpectedly.", next: res.ok ? "" : "Nothing on the phone was changed." });
     rsEl("rsWarn").textContent = "";
     rsBusy = false;
     rsKey = null;
@@ -3782,9 +3815,10 @@
   // The color of each phone, by the end of its serial number: as the phone says it,
   // or as picked by hand, so every page draws the same one
   let phoneColors = {}, heroPhone = null;
+  const toldColors = {};
   try { phoneColors = JSON.parse(localStorage.getItem("phoneColors")) || {}; } catch {}
   const colorHex = (name) => (typeof PHONE_COLORS !== "undefined" && Object.hasOwn(PHONE_COLORS, name || "") ? PHONE_COLORS[name] : "");
-  const lookOf = (tail, os, color) => ({ color: (tail && phoneColors[tail]) || color || undefined, os });
+  const lookOf = (tail, os, color) => ({ color: (tail && phoneColors[tail]) || color || (tail && toldColors[tail]) || undefined, os });
 
   function rememberColor(tail, color) {
     if (!tail || phoneColors[tail] === color) return;
@@ -3802,6 +3836,7 @@
     const box = document.getElementById("heroPic"), title = d.device_title;
     const real = !!title && title !== "-" && !/No Phone/i.test(title) && d.device_name !== undefined;
     heroPhone = real ? d : null;
+    if (real && d.tail && d.color) toldColors[d.tail] = d.color;
     const os = real && d.kv_os !== "-" ? d.kv_os : "", look = lookOf(d.tail, os, d.color), hex = colorHex(look.color).split(" ")[0];
     const of = JSON.stringify([real, d.device_name, look]);
     if (box.dataset.of !== of) {
@@ -3826,6 +3861,7 @@
     chip("chipBackup", real ? d.last_backup : "");
   }
   document.getElementById("rsEmptyPic").innerHTML = phonePic("iPhone 13");
+  drawHero({});
 
   function escHtml(s) {
     return String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
@@ -3949,7 +3985,7 @@
       if (done) hideBootOverlay();
     },
     clearLive() {
-      clearLiveGraphs();
+      clearLiveGraphs(); clearLiveValues();
     },
     onLiveSample(d) {
       if (!d) return;
@@ -4105,6 +4141,7 @@
         if (st) { st.className = "upd-status err"; st.textContent = (res && res.error) || "Update download failed."; }
         return;
       }
+      if (inst && res.opened_browser) inst.disabled = false;
       if (st) {
         st.className = "upd-status ok";
         st.textContent = res.opened_browser ? "Opened release page in browser." : "Launching installer...";
@@ -4179,8 +4216,8 @@
       if (!inp.value.trim() && owner) inp.value = owner;
     },
     switchTab(tab) {
-      // A phone that gets plugged in must not take the user away from a restore
-      if (activeTab === "restore") return;
+      // A phone that gets plugged in must not take the user away from a restore or backup
+      if (activeTab === "restore" || activeTab === "backup") return;
       switchTab(tab);
     },
     setQr(svgMarkup) {
@@ -4192,7 +4229,7 @@
       el.className = "wifi-status" + (state ? " " + state : "");
       if (prefillConnect) {
         const c = document.getElementById("connAddr");
-        if (!c.value.trim()) c.value = prefillConnect;
+        if (!c.value.trim() || (c.dataset.filled && c.value.startsWith(c.dataset.filled))) c.value = c.dataset.filled = prefillConnect;
       }
     },
     setLog(text, histEntry) {
@@ -4203,8 +4240,10 @@
         scanHistory.unshift(histEntry);
         if (scanHistory.length > 30) scanHistory.pop();
         activeHistIdx = 0;
-        renderHistory();
+      } else {
+        activeHistIdx = scanHistory.findIndex(x => x.text === text);
       }
+      renderHistory();
     },
     updateOverview(d) {
       document.getElementById("ovPdfBtn").disabled = false;

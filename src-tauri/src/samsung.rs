@@ -7,6 +7,7 @@
 use crate::adb::{self, AdbSocketClient};
 use crate::firmware;
 use crate::restore::{self, Pace, Say, Stage};
+use nusb::MaybeFuture;
 use samloader_fus::{futures::io::AsyncReadExt, DataSource, FusClient, ParallelDataSource};
 use samloader_odin::futures::{executor::block_on, io::AllowStdIo};
 use samloader_odin::usb::UsbBackendOption;
@@ -127,7 +128,12 @@ fn find(id: &str) -> Result<Phone, String> {
 
 /// What the page shows: the phones, and a flash that still has to be finished
 pub fn check() -> Result<Value, String> {
-    let list: Vec<Value> = phones()
+    let phones = phones();
+    // It runs normally again, so there is nothing left to finish
+    if !restore::running() && saved().is_some_and(|j| phones.iter().any(|p| p.id == j.id)) {
+        let _ = std::fs::remove_file(folder()?.join(UNFINISHED));
+    }
+    let list: Vec<Value> = phones
         .into_iter()
         .map(|p| {
             let mut v = json!(p);
@@ -142,6 +148,15 @@ pub fn check() -> Result<Value, String> {
 
 fn in_download_mode() -> bool {
     runtime().is_ok_and(|r| r.block_on(samloader_odin::usb::detect_device(UsbBackendOption::Vcom, false)).unwrap_or(false))
+}
+
+/// In download mode they all look the same, so only one may be there
+fn only_one() -> Result<(), String> {
+    let found = nusb::list_devices().wait().map(|l| l.filter(|d| d.vendor_id() == 0x04E8 && d.product_id() == 0x685D).count());
+    match found {
+        Ok(n) if n > 1 => Err("More than one Samsung phone is in download mode. Leave only the right one plugged in.".into()),
+        _ => Ok(()),
+    }
 }
 
 fn runtime() -> Result<tokio::runtime::Runtime, String> {
@@ -291,15 +306,16 @@ fn part_of(name: &str) -> Option<usize> {
 }
 
 fn unpack(zip: &Path, to: &Path, say: Say) -> Result<(), String> {
-    let bad = |e: zip::result::ZipError| format!("The downloaded file cannot be opened. Start again to download it once more. ({e})");
-    let mut archive = zip::ZipArchive::new(BufReader::new(File::open(zip).map_err(|e| disk(&e))?)).map_err(|e| {
+    // Deleted, or the same damaged file would be found again next time
+    let bad = |e: &dyn std::fmt::Display| {
         let _ = std::fs::remove_file(zip);
-        bad(e)
-    })?;
+        format!("The downloaded file is damaged. Start again to download it once more. ({e})")
+    };
+    let mut archive = zip::ZipArchive::new(BufReader::new(File::open(zip).map_err(|e| disk(&e))?)).map_err(|e| bad(&e))?;
     let names: Vec<String> = archive.file_names().filter(|n| part_of(n).is_some()).map(String::from).collect();
     let mut total = 0;
     for n in &names {
-        total += archive.by_name(n).map_err(bad)?.size();
+        total += archive.by_name(n).map_err(|e| bad(&e))?.size();
     }
     // Finished files only, so a stop halfway is never taken for a whole set
     let half = to.with_extension("half");
@@ -308,7 +324,7 @@ fn unpack(zip: &Path, to: &Path, say: Say) -> Result<(), String> {
     let (mut done, mut shown) = (0u64, None::<Instant>);
     let mut buf = vec![0u8; 1 << 20];
     for n in &names {
-        let mut from = archive.by_name(n).map_err(bad)?;
+        let mut from = archive.by_name(n).map_err(|e| bad(&e))?;
         let mut file = File::create(half.join(n)).map_err(|e| disk(&e))?;
         loop {
             if restore::stopping() {
@@ -316,7 +332,10 @@ fn unpack(zip: &Path, to: &Path, say: Say) -> Result<(), String> {
                 let _ = std::fs::remove_dir_all(&half);
                 return Err(firmware::Fail::Cancelled.to_string());
             }
-            let got = std::io::Read::read(&mut from, &mut buf).map_err(|e| disk(&e))?;
+            let got = std::io::Read::read(&mut from, &mut buf).map_err(|e| match e.kind() {
+                std::io::ErrorKind::InvalidData | std::io::ErrorKind::InvalidInput | std::io::ErrorKind::UnexpectedEof => bad(&e),
+                _ => disk(&e),
+            })?;
             if got == 0 {
                 break;
             }
@@ -407,12 +426,17 @@ pub fn flash(id: &str, say: Say) -> Result<(), String> {
 }
 
 /// The Finish flash button, for a phone that is still in download mode
-pub fn finish(say: Say) -> Result<(), String> {
+/// The phone cannot be asked which one it is, so the user has to say it is the right one.
+pub fn finish(confirmed: bool, say: Say) -> Result<(), String> {
+    if !confirmed {
+        return Err("Finishing the flash was not confirmed.".into());
+    }
     let _busy = restore::Preparing::begin()?;
     let job = Job { again: true, ..saved().ok_or("There is no flash to finish.")? };
     if !in_download_mode() {
         return Err("No phone in download mode is connected.".into());
     }
+    only_one()?;
     verify(&parts(&job.dir, &job.model)?, say)?;
     begin(&job, say)
 }
@@ -461,10 +485,38 @@ pub fn worker() {
     }
 }
 
+/// Looks through the names in a tar for a .pit file. The flasher would write it on its
+/// own, and a new partition table can cost the data. Only the CSC that erases has one.
+fn has_partition_table(mut tar: impl std::io::Read + std::io::Seek) -> std::io::Result<bool> {
+    let mut head = [0u8; 512];
+    loop {
+        match tar.read_exact(&mut head) {
+            Err(e) if e.kind() == std::io::ErrorKind::UnexpectedEof => return Ok(false),
+            other => other?,
+        }
+        if head[0] == 0 {
+            return Ok(false);
+        }
+        let name = head[..100].split(|b| *b == 0).next().unwrap_or(&[]).to_ascii_lowercase();
+        if name.ends_with(b".pit") {
+            return Ok(true);
+        }
+        let size = &head[124..136];
+        let size = if size[0] & 0x80 != 0 {
+            size[4..].iter().fold(0u64, |n, b| n << 8 | u64::from(*b)) // over 8 GB
+        } else {
+            size.iter().filter(|b| (b'0'..=b'7').contains(b)).fold(0u64, |n, b| n << 3 | u64::from(b - b'0'))
+        };
+        let skip = i64::try_from(size.div_ceil(512) * 512).map_err(std::io::Error::other)?;
+        tar.seek(std::io::SeekFrom::Current(skip))?;
+    }
+}
+
 async fn install(job: &Job, stage: &mut Stage) -> Result<(), String> {
-    let mut packages = Vec::new();
+    let (mut packages, mut repartitions) = (Vec::new(), false);
     for path in parts(&job.dir, &job.model)? {
         let name = path.file_name().unwrap_or_default().to_string_lossy().to_string();
+        repartitions |= has_partition_table(File::open(&path).map_err(|e| disk(&e))?).map_err(|e| disk(&e))?;
         let file = File::open(&path).map_err(|e| disk(&e))?;
         packages.push((name, AllowStdIo::new(BufReader::with_capacity(4 << 20, file))));
     }
@@ -474,7 +526,7 @@ async fn install(job: &Job, stage: &mut Stage) -> Result<(), String> {
         .prepare()
         .await
         .map_err(|e| format!("The firmware cannot be used. ({e})"))?;
-    if ready.flashes_userdata() || ready.erases_userdata() {
+    if ready.flashes_userdata() || ready.erases_userdata() || repartitions {
         return Err("This firmware would erase the phone, so it was not used.".into());
     }
     if !job.again {
@@ -505,6 +557,7 @@ async fn connect() -> Result<OdinSession, String> {
     let mut why = "The phone did not show up in download mode. Samsung's USB driver may be missing on this PC.".to_string();
     let mut greeted = 0;
     while Instant::now() < until && greeted < 6 {
+        only_one()?;
         if let Ok(phone) = OdinConnection::connect(UsbBackendOption::Vcom, false).await {
             greeted += 1;
             match phone.begin_session().await {
@@ -560,6 +613,25 @@ impl FlashProgress for Meter {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_partition_table_is_found() {
+        let tar = |names: &[&str]| {
+            let mut all = Vec::new();
+            for n in names {
+                let mut head = [0u8; 512];
+                head[..n.len()].copy_from_slice(n.as_bytes());
+                head[124..135].copy_from_slice(b"00000001001"); // 513, so two blocks
+                all.extend(head);
+                all.extend([1u8; 1024]);
+            }
+            all.extend([0u8; 1024]);
+            std::io::Cursor::new(all)
+        };
+        assert!(!has_partition_table(tar(&["cache.img.lz4", "prism.img.lz4"])).unwrap());
+        assert!(has_partition_table(tar(&["cache.img.lz4", "R9Q_CAN.PIT", "x"])).unwrap());
+        assert!(!has_partition_table(tar(&[])).unwrap());
+    }
 
     #[test]
     fn versions_never_go_back() {

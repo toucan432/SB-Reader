@@ -570,6 +570,20 @@ async fn number(ld: &mut LockdownClient, key: &str) -> Result<u64, Fail> {
         .ok_or_else(|| Fail::Other(format!("no {key}")))
 }
 
+/// The list stands still while a phone is worked on. One that was plugged in again
+/// meanwhile has a new number.
+pub fn find_again(udid: &str) {
+    for _ in 0..5 {
+        if let Some(now) = run(3, usb_devices()).ok().and_then(|l| l.into_iter().find(|d| d.udid == udid)) {
+            if let Some(p) = lock(&REGISTRY).phones.iter_mut().find(|p| p.udid == udid) {
+                p.device_id = now.device_id;
+            }
+            return;
+        }
+        std::thread::sleep(Duration::from_secs(1));
+    }
+}
+
 pub fn facts(udid: &str) -> Result<Facts, String> {
     let read = provider(udid).and_then(|prov| {
         run(12, async {
@@ -656,7 +670,13 @@ impl Trusted {
             }
             Ok::<_, Fail>(conn)
         };
-        open.await.map_err(|e| e.message())
+        open.await.map_err(|e| match e {
+            // Seen on an iPhone that was just erased
+            Fail::Other(why) if why.contains("InvalidService") => {
+                "This iPhone does not allow this yet. If it shows the Hello screen, finish its setup first. Otherwise restart it and try again.".into()
+            }
+            other => other.message(),
+        })
     }
 }
 
