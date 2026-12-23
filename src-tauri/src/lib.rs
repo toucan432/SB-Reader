@@ -1,9 +1,12 @@
 mod adb;
 mod apple;
+mod firmware;
 mod models;
 mod parser;
 mod pdf;
+mod recovery_usb;
 mod report;
+mod restore;
 mod settings;
 mod updater;
 
@@ -2042,6 +2045,10 @@ fn check_for_updates(app: AppHandle, state: State<'_, AppState>, repo_override: 
 
 #[tauri::command]
 fn install_update(app: AppHandle, state: State<'_, AppState>) {
+    if restore::running() {
+        emit_ui(&app, "onUpdateInstall", vec![json!({ "ok": false, "error": "An iPhone is being restored. Update SB-Reader after that." })]);
+        return;
+    }
     let info_opt = state.inner.lock().unwrap().latest_update.clone();
     let Some(info) = info_opt else {
         emit_ui(&app, "onUpdateInstall", vec![json!({ "ok": false, "error": "Check for updates first." })]);
@@ -2101,8 +2108,67 @@ fn apply_ui_scale(app: &AppHandle, percent: u32) {
     }
 }
 
+// ---------------------------------------------------------------- iPhone restore
+
+/// Runs slow work away from the window and turns the outcome into JSON.
+async fn off_thread(work: impl FnOnce() -> Result<Value, String> + Send + 'static) -> Value {
+    match tauri::async_runtime::spawn_blocking(work).await {
+        Ok(Ok(v)) => json!({ "ok": true, "data": v }),
+        Ok(Err(e)) => json!({ "ok": false, "error": e }),
+        Err(_) => json!({ "ok": false, "error": "Something went wrong. Try again." }),
+    }
+}
+
+#[tauri::command]
+async fn restore_check() -> Value {
+    off_thread(restore::check).await
+}
+
+#[tauri::command]
+async fn restore_latest(id: String) -> Value {
+    off_thread(move || restore::latest(&restore::shown(&id)?)).await
+}
+
+#[tauri::command]
+async fn restore_download(app: AppHandle, id: String) -> Value {
+    off_thread(move || {
+        restore::download(&restore::shown(&id)?, &|v| emit_ui(&app, "restoreStep", vec![restore::about(&id, v)]))?;
+        Ok(Value::Null)
+    })
+    .await
+}
+
+#[tauri::command]
+fn restore_stop_download() {
+    restore::stop_download();
+}
+
+#[tauri::command]
+async fn restore_start(app: AppHandle, ids: Vec<String>, choice: restore::Choice, confirmed: bool) -> Value {
+    off_thread(move || {
+        restore::flash(&ids, choice, confirmed, &|v| emit_ui(&app, "restoreStep", vec![v]))?;
+        Ok(Value::Null)
+    })
+    .await
+}
+
+#[tauri::command]
+async fn restore_exit(id: String) -> Value {
+    off_thread(move || restore::exit_recovery(&id).map(|_| Value::Null)).await
+}
+
+#[tauri::command]
+async fn restore_mode() -> Value {
+    off_thread(|| Ok(restore::plugged())).await
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    // The second copy of the app, without a window, that restores an iPhone
+    if std::env::args().nth(1).as_deref() == Some(restore::WORKER_ARG) {
+        restore::worker();
+        return;
+    }
     let app_state = AppState::new();
     let (initial_mode, initial_scale) = {
         let st = app_state.inner.lock().unwrap();
@@ -2126,6 +2192,13 @@ pub fn run() {
             Ok(())
         })
         .on_window_event(|window, event| {
+            if let tauri::WindowEvent::CloseRequested { api, .. } = event {
+                if restore::running() {
+                    api.prevent_close();
+                    let text = "An iPhone is being restored. Keep SB-Reader open until it is done.";
+                    emit_ui(window.app_handle(), "restoreNotice", vec![json!(text)]);
+                }
+            }
             if matches!(event, tauri::WindowEvent::Destroyed) {
                 let state = window.state::<AppState>();
                 state.adb_stop.store(true, Ordering::Relaxed);
@@ -2163,6 +2236,13 @@ pub fn run() {
             check_for_updates,
             install_update,
             open_release_page,
+            restore_check,
+            restore_latest,
+            restore_download,
+            restore_stop_download,
+            restore_start,
+            restore_exit,
+            restore_mode,
         ])
         .run(tauri::generate_context!())
         .expect("error while running SB-Reader");

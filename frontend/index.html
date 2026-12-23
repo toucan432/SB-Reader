@@ -743,6 +743,74 @@
   .val-pill.warn { background: var(--amber-soft); border: 1px solid var(--amber-border); color: var(--amber); }
   .val-pill.bad { background: var(--red-soft); border: 1px solid var(--red-border); color: var(--red); }
 
+  /* --- IPHONE RESTORE PAGE --- */
+  .rs-note { font-size: 12px; color: var(--fg-muted); line-height: 1.5; margin-top: 6px; }
+  .rs-note:empty { display: none; }
+  .rs-note.err { color: var(--red); }
+  .rs-note.ok { color: var(--green); }
+  .rs-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+  .rs-phone { display: flex; align-items: center; gap: 14px; }
+  .rs-phone + .rs-phone { border-top: 1px solid var(--border-sub); margin-top: 10px; padding-top: 10px; }
+  label.rs-phone { cursor: pointer; }
+  .rs-phone:has(input:disabled) { cursor: default; }
+  .rs-phone input { width: 16px; height: 16px; flex-shrink: 0; }
+  .rs-who { font-size: 12px; color: var(--fg-muted); margin-top: 2px; }
+  .rs-list { margin: 10px 0; padding: 8px 12px; border-radius: 4px; background: var(--bg-chip); color: var(--fg-title); font-weight: 600; list-style: none; }
+  .rs-list li { padding: 2px 0; }
+  #rsRuns { display: flex; flex-direction: column; gap: 9px; }
+  #rsRuns:empty { display: none; }
+  #rsWarn { margin: 0; }
+  .rs-pic { width: 26px; height: 44px; flex-shrink: 0; color: var(--fg-muted); }
+  .rs-id { flex: 1; min-width: 0; }
+  .rs-name { font-size: 17px; font-weight: 700; color: var(--fg-title); }
+  .rs-name .val-pill { font-size: 11.5px; margin-left: 6px; vertical-align: 2px; }
+  .rs-ios { font-size: 13px; margin-top: 2px; }
+  .rs-ios b { font-weight: 600; color: var(--fg-title); }
+  .rs-facts { display: flex; gap: 24px; }
+  .rs-k { font-size: 11px; color: var(--fg-muted); }
+  .rs-v { font-size: 13px; font-weight: 600; color: var(--fg-title); }
+  .rs-v.warn { color: var(--amber); }
+  body.mode-light .rs-v.warn, body.mode-light .rs-box { color: #92400e; }
+  .rs-empty { display: flex; flex-direction: column; align-items: center; text-align: center; padding: 34px 20px 28px; }
+  .rs-empty .rs-pic { width: 40px; height: 68px; margin-bottom: 14px; }
+  .rs-empty .rs-note { max-width: 460px; }
+  .rs-empty .btn { margin-top: 18px; }
+  .rs-box { font-size: 12.5px; line-height: 1.5; border: 1px solid var(--amber-border); border-radius: 4px; background: var(--amber-soft); color: var(--amber); padding: 8px 12px; margin-top: 12px; }
+  .rs-box:empty { display: none; }
+  #rsBlock { margin: 0 0 10px; }
+  .rs-now { font-size: 16px; font-weight: 700; color: var(--fg-title); }
+  .rs-pct { font-size: 20px; font-weight: 700; color: var(--fg-title); }
+  .rs-run-bar { margin-top: 10px; }
+  .rs-run-bar .bar-fill.wait { width: 30% !important; transition: none; animation: rs-wait 1.6s ease-in-out infinite alternate; }
+  @keyframes rs-wait { from { transform: translateX(0); } to { transform: translateX(233%); } }
+  .rs-stages { margin-top: 12px; display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; list-style: none; }
+  .rs-stages li { display: flex; align-items: center; gap: 8px; font-size: 12.5px; color: var(--fg-muted); }
+  .rs-stages .now { color: var(--fg-title); font-weight: 600; }
+  .rs-stages .now .g-num { background: var(--blue); border-color: var(--blue); color: #ffffff; }
+  .rs-stages .past { color: var(--fg-body); }
+  .rs-stages .past .g-num { color: var(--green); border-color: var(--green-border); background: var(--green-soft); }
+  .rs-stages .bad { color: var(--red); font-weight: 600; }
+  .rs-stages .bad .g-num { color: var(--red); border-color: var(--red-border); background: var(--red-soft); }
+  .rs-end { font-size: 13px; line-height: 1.55; margin-top: 12px; }
+  .rs-end:empty, .rs-pct:empty, .rs-count:empty { display: none; }
+  #rsRuns .rs-row { min-height: 30px; }
+  .rs-count { font-size: 22px; font-weight: 700; color: var(--fg-title); }
+  .rs-choices { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin: 0 0 12px; }
+  .rs-choice { display: block; border: 1px solid var(--border); border-radius: 4px; padding: 10px 12px; cursor: pointer; }
+  .rs-choice:has(input:checked) { border-color: var(--blue); background: var(--bg-hover); }
+  .rs-choice.danger:has(input:checked) { border-color: var(--red); background: var(--red-soft); }
+  .rs-choice:has(input:disabled) { cursor: default; }
+  .rs-choice:has(input:disabled) > :not(.err) { opacity: 0.6; }
+  .rs-choice input { margin-right: 6px; vertical-align: -1px; }
+  .rs-start { padding: 9px 30px; font-size: 14px; min-width: 150px; }
+  .btn-danger { background: #b91c1c; border-color: #b91c1c; color: #ffffff; font-weight: 600; }
+  .btn-danger:hover:not(:disabled) { background: #991b1b; border-color: #991b1b; color: #ffffff; }
+  .rs-ask { width: 440px; margin: auto; padding: 16px 18px; border: 1px solid var(--red-border); border-radius: 6px; background: var(--bg-card); color: var(--fg-body); font-family: var(--font-ui); font-size: 12.5px; line-height: 1.55; }
+  .rs-ask::backdrop { background: rgba(0, 0, 0, 0.6); }
+  .rs-ask .btn-group { margin-top: 14px; justify-content: flex-end; }
+  .rs-steps .g-step.now { color: var(--fg-title); font-weight: 600; }
+  .rs-steps .g-step.past { opacity: 0.5; }
+
   /* --- WIRELESS ADB PAGE --- */
   .page-head {
     display: flex;
@@ -1526,6 +1594,7 @@
       <button class="nav-tab" data-tab="live">Live</button>
       <button class="nav-tab" data-tab="performance">Performance</button>
       <button class="nav-tab" data-tab="wireless">Wireless ADB</button>
+      <button class="nav-tab" data-tab="restore">iPhone Restore</button>
       <button class="nav-tab" data-tab="log">Log</button>
       <button class="nav-tab" data-tab="guide">Guide</button>
       <button class="nav-tab" data-tab="settings">Settings</button>
@@ -1810,6 +1879,106 @@
           <div id="wifiStatus" class="wifi-status">Waiting for QR scan...</div>
         </div>
       </div>
+    </section>
+
+    <!-- IPHONE RESTORE TAB -->
+    <section id="page-restore" class="page">
+      <div class="page-head">
+        <div class="page-title">iPhone Restore</div>
+        <button id="rsCheckBtn" class="btn" onclick="rsCheck()">Check again</button>
+      </div>
+      <div id="rsWarn" class="rs-box"></div>
+      <div id="rsRuns"></div>
+      <template id="rsRunTpl">
+        <div class="card">
+          <div class="rs-row">
+            <div>
+              <div class="rs-now r-step" role="status"></div>
+              <div class="rs-who r-who"></div>
+            </div>
+            <span class="btn-group" style="gap:12px">
+              <span class="bar-sub r-time"></span>
+              <span class="rs-pct r-pct"></span>
+              <button class="btn r-stop" style="display:none" onclick="pyCall('restore_stop_download')">Stop</button>
+              <button class="btn r-close" style="display:none">Close</button>
+            </span>
+          </div>
+          <div class="bar-track rs-run-bar r-track"><div class="bar-fill bat-ok r-bar"></div></div>
+          <ol class="rs-stages r-stages">
+            <li><span class="g-num">1</span>Get and check iOS</li>
+            <li><span class="g-num">2</span>Prepare the iPhone</li>
+            <li><span class="g-num">3</span>Install iOS</li>
+          </ol>
+          <div class="rs-end r-end"></div>
+        </div>
+      </template>
+      <div id="rsEmpty" class="card rs-empty">
+        <svg class="rs-pic" viewBox="0 0 26 44" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><rect x="1.5" y="1.5" width="23" height="41" rx="5"/><path d="M10 6h6"/><path d="M9.5 38h7"/></svg>
+        <div id="rsEmptyTitle" class="rs-now">Looking for an iPhone...</div>
+        <div id="rsEmptyNote" class="rs-note"></div>
+        <button id="rsDeadBtn" class="btn" style="display:none" onclick="rsShow('rsDfuCard', true); rsEl('rsDfuCard').scrollIntoView({ block: 'end' })">iPhone does not start?</button>
+      </div>
+      <div id="rsPhoneCard" class="card" style="display:none">
+        <div id="rsPhones"></div>
+        <div id="rsPhoneNote" class="rs-note"></div>
+      </div>
+      <div id="rsFlashCard" class="card" style="display:none">
+        <div id="rsBlock" class="rs-box"></div>
+        <div class="rs-choices">
+          <label class="rs-choice">
+            <span class="bar-title"><input type="radio" name="rsChoice" value="update" onchange="rsButtons()">Keep data</span>
+            <div class="rs-note">Installs the newest iOS. Photos, apps and settings stay. Make a backup first: if it goes wrong halfway, an erase can be the only repair.</div>
+            <div id="rsUpdateNote" class="rs-note err"></div>
+          </label>
+          <label class="rs-choice danger">
+            <span class="bar-title"><input type="radio" name="rsChoice" value="erase" onchange="rsButtons()">Erase everything</span>
+            <div class="rs-note">Deletes everything on the iPhone and installs the newest iOS. It does not remove Activation Lock.</div>
+            <div id="rsEraseNote" class="rs-note err"></div>
+          </label>
+        </div>
+        <div class="rs-row">
+          <div id="rsIosNote" class="rs-note" style="margin:0"></div>
+          <div class="btn-group">
+            <button id="rsGetBtn" class="btn" onclick="rsDownload()">Download only</button>
+            <button id="rsStartBtn" class="btn btn-primary rs-start" onclick="rsStart()">Start Flash</button>
+          </div>
+        </div>
+      </div>
+      <div id="rsDfuCard" class="card rs-steps" style="display:none">
+        <div class="rs-row">
+          <div class="tbl-title">DFU mode, for an iPhone that does not start and shows no picture</div>
+          <span class="btn-group" style="gap:12px">
+            <span id="rsDfuCount" class="rs-count"></span>
+            <button id="rsDfuBtn" class="btn" onclick="rsDfu()">Start the timer</button>
+          </span>
+        </div>
+        <div class="seg-group">
+          <button id="rsDfuNewBtn" class="seg-btn active" aria-pressed="true" onclick="rsDfuKind(false)">iPhone 8 and newer</button>
+          <button id="rsDfuHomeBtn" class="seg-btn" aria-pressed="false" onclick="rsDfuKind(true)">iPhone 6s</button>
+        </div>
+        <div class="rs-note">Plug the iPhone in first. The screen has to stay black at the end. If a logo shows up, start again.</div>
+        <div id="rsDfuNew">
+          <div class="g-step" data-secs="2"><span class="g-num">1</span><span>Press and release <span class="kbd">Volume up</span></span></div>
+          <div class="g-step" data-secs="2"><span class="g-num">2</span><span>Press and release <span class="kbd">Volume down</span></span></div>
+          <div class="g-step" data-secs="10"><span class="g-num">3</span><span>Hold the <span class="kbd">Side button</span> until the screen is black</span></div>
+          <div class="g-step" data-secs="5"><span class="g-num">4</span><span>Keep holding it, and also hold <span class="kbd">Volume down</span></span></div>
+          <div class="g-step" data-secs="15"><span class="g-num">5</span><span>Let go of the <span class="kbd">Side button</span>, keep holding <span class="kbd">Volume down</span></span></div>
+        </div>
+        <div id="rsDfuHome" style="display:none">
+          <div class="g-step" data-secs="8"><span class="g-num">1</span><span>Hold the <span class="kbd">Home button</span> and the <span class="kbd">Side button</span> together</span></div>
+          <div class="g-step" data-secs="15"><span class="g-num">2</span><span>Let go of the <span class="kbd">Side button</span>, keep holding the <span class="kbd">Home button</span></span></div>
+        </div>
+        <div id="rsDfuNote" class="rs-note"></div>
+      </div>
+      <dialog id="rsAsk" class="rs-ask">
+        <div class="tbl-title" id="rsAskTitle"></div>
+        <ul id="rsAskList" class="rs-list"></ul>
+        <div id="rsAskText" class="rs-note"></div>
+        <div class="btn-group">
+          <button class="btn" autofocus onclick="rsEl('rsAsk').close()">Cancel</button>
+          <button class="btn btn-danger" onclick="rsEl('rsAsk').close(); rsRun(rsAsked, 'erase', true)">Erase and flash</button>
+        </div>
+      </dialog>
     </section>
 
     <!-- STRUCTURED LOG TAB -->
@@ -2572,6 +2741,10 @@
     wireless_pair: (a) => ({ addr: a[0] || "", code: a[1] || "" }),
     wireless_connect: (a) => ({ addr: a[0] || "" }),
     refresh_devices: (a) => ({ silent: !!a[0] }),
+    restore_latest: (a) => ({ id: a[0] || "" }),
+    restore_download: (a) => ({ id: a[0] || "" }),
+    restore_exit: (a) => ({ id: a[0] || "" }),
+    restore_start: (a) => ({ ids: a[0] || [], choice: a[1] || "", confirmed: a[2] === true }),
     check_for_updates: (a) => ({ repoOverride: a[0] !== undefined ? a[0] : null }),
   };
 
@@ -2765,6 +2938,370 @@
       root.classList.remove("pdf-print");
       pdfSaving = false;
     }
+  }
+
+  // ---------------------------------------------------------------- iPhone restore
+  // rsPhones holds every phone found, or { error } for one that cannot be read.
+  // rsRuns holds the progress cards. Both go by the phone's id.
+  let rsPhones = [], rsMax = 1, rsReleases = {}, rsRuns = {}, rsAsked = [];
+  let rsBusy = false, rsLoading = false, rsKey = null, rsMode = "", rsDfuTimer = null;
+  const rsPicked = new Set();
+  const rsImei = {};  // for when a phone is in recovery mode and no longer says it
+  const rsEl = (id) => document.getElementById(id);
+  const rsShow = (id, on) => { rsEl(id).style.display = on ? "" : "none"; };
+  const rsRadio = (choice) => document.querySelector(`input[name="rsChoice"][value="${choice}"]`);
+  const rsChoice = () => (document.querySelector('input[name="rsChoice"]:checked') || {}).value;
+  const rsGb = (bytes) => (bytes / 1e9).toFixed(1) + " GB";
+
+  function rsNote(id, text, cls) {
+    rsEl(id).textContent = text || "";
+    rsEl(id).className = "rs-note" + (cls ? " " + cls : "");
+  }
+
+  async function rsCall(fn, ...args) {
+    try {
+      return (await pyCall(fn, ...args)) || { ok: false, error: "No answer from the app." };
+    } catch (e) {
+      return { ok: false, error: String(e) };
+    }
+  }
+
+  // The phones a click on Start Flash is about. A single phone needs no tick.
+  function rsChosen() {
+    const good = rsPhones.filter(p => !p.error);
+    return rsPhones.length === 1 ? good : good.filter(p => rsPicked.has(p.id));
+  }
+
+  // Enough to tell this phone from the others
+  function rsWho(p) {
+    const id = p.imei ? `IMEI ${p.imei}` : p.serial_end ? `serial number ending in ${p.serial_end}` : "";
+    return (p.name || "Unknown iPhone") + (id ? ", " + id : "");
+  }
+
+  // Why a choice is not possible for the chosen phones
+  function rsBlocks(choice) {
+    const chosen = rsChosen();
+    if (chosen.length > 1 && choice === "update") return "Keep data works with one iPhone at a time for now.";
+    return chosen.filter(p => p[choice + "_block"])
+      .map(p => (chosen.length > 1 ? rsWho(p) + ": " : "") + p[choice + "_block"]).join(" ");
+  }
+
+  // The iOS files needed, each one once
+  function rsFiles() {
+    const files = {};
+    rsChosen().forEach(p => {
+      const r = rsReleases[p.id];
+      if (r && r.file) files[r.file] = { ...r, phone: p };
+    });
+    return Object.values(files);
+  }
+
+  function rsButtons() {
+    const idle = !rsBusy && !rsLoading, chosen = rsChosen(), n = chosen.length;
+    const ready = idle && n > 0 && chosen.every(p => rsReleases[p.id] && rsReleases[p.id].file && rsReleases[p.id].signed !== "no");
+    const why = { update: rsBlocks("update"), erase: rsBlocks("erase") };
+    ["update", "erase"].forEach(c => {
+      rsRadio(c).disabled = !idle || !n || !!why[c];
+      if (!n || why[c]) rsRadio(c).checked = false;
+    });
+    // Erasing always has to be picked by hand
+    if (n && !rsChoice() && !why.update) rsRadio("update").checked = true;
+    // A reason that stops both choices is said once, above them
+    const both = why.update === why.erase;
+    rsEl("rsBlock").textContent = both ? why.erase : "";
+    rsNote("rsUpdateNote", both ? "" : why.update, "err");
+    rsNote("rsEraseNote", both ? "" : why.erase, "err");
+    rsEl("rsCheckBtn").disabled = !idle;
+    document.querySelectorAll("#rsPhones button").forEach(b => { b.disabled = !idle; });
+    document.querySelectorAll("#rsPhones input").forEach(b => { b.disabled = !idle || (!b.checked && n >= rsMax); });
+    const start = rsEl("rsStartBtn");
+    start.disabled = !ready || !rsChoice();
+    start.textContent = n > 1 ? `Flash ${n} iPhones` : "Start Flash";
+    start.classList.toggle("btn-danger", rsChoice() === "erase");
+    rsEl("rsGetBtn").disabled = !ready;
+    rsShow("rsGetBtn", !ready || rsFiles().some(r => r.have !== r.size));
+    rsIosNote(n);
+  }
+
+  function rsIosNote(n) {
+    const got = rsChosen().map(p => rsReleases[p.id]), files = rsFiles();
+    const failed = got.find(r => r && !r.file), missing = files.filter(r => r.have !== r.size);
+    if (!n) return rsNote("rsIosNote", `Tick the iPhones to flash, up to ${rsMax} at a time.`);
+    if (failed) return rsNote("rsIosNote", failed.error, "err");
+    if (got.some(r => !r)) return rsNote("rsIosNote", "Asking Apple for the newest iOS...");
+    if (files.some(r => r.signed === "no")) return rsNote("rsIosNote", "Apple does not allow this version right now. Try again later.", "err");
+    const names = (list) => [...new Set(list.map(r => "iOS " + r.version))].join(" and ");
+    if (!missing.length) return rsNote("rsIosNote", `${names(files)} is already on this PC.`, "ok");
+    const free = missing[0].free, size = missing.reduce((sum, r) => sum + r.size - r.have, 0);
+    rsNote("rsIosNote", `${names(missing)} is downloaded from Apple first: ${rsGb(size)}` + (free === null ? "." : `, ${rsGb(free)} free on this PC.`));
+  }
+
+  function rsRow(p) {
+    const pic = document.querySelector("#rsEmpty .rs-pic").outerHTML, many = rsPhones.length > 1;
+    if (p.error) return `<div class="rs-phone">${pic}<div class="rs-id"><div class="rs-name">iPhone</div><div class="rs-ios">${escHtml(p.error)}</div></div></div>`;
+    const r = rsReleases[p.id], mode = { recovery: "Recovery mode", dfu: "DFU mode" }[p.mode];
+    const now = p.ios ? `iOS ${escHtml(p.ios)}` : "", next = r && r.file ? escHtml(r.version) : "";
+    const ios = !next ? now
+      : p.ios === r.version ? `<b>${now}</b>, already the newest. A flash installs it again.`
+      : now ? `${now} &rarr; <b>iOS ${next}</b>` : `Newest: <b>iOS ${next}</b>`;
+    const facts = [
+      !p.imei && many && p.serial_end ? ["Serial ends in", p.serial_end]
+        : ["IMEI", p.imei || (p.mode === "normal" ? "Not available" : "Not readable in this mode")],
+      p.battery !== null && ["Battery", p.battery + "%", p.battery < 30],
+      ["Find My", p.find_my === null ? "Not known" : p.find_my ? "On" : "Off", p.find_my],
+    ].filter(Boolean).map(([k, v, warn]) =>
+      `<div><div class="rs-k">${k}</div><div class="rs-v${warn ? " warn" : ""}">${escHtml(v)}</div></div>`).join("");
+    const id = escHtml(p.id), tag = many ? "label" : "div";
+    return `<${tag} class="rs-phone">`
+      + (many ? `<input type="checkbox" value="${id}"${rsPicked.has(p.id) ? " checked" : ""} onchange="rsPick(this)">` : "")
+      + `${pic}<div class="rs-id"><div class="rs-name">${escHtml(p.name || "Unknown iPhone")}${mode ? `<span class="val-pill warn">${mode}</span>` : ""}</div><div class="rs-ios">${ios}</div></div>`
+      + `<div class="rs-facts">${facts}</div>`
+      + (p.mode === "recovery" ? `<button class="btn" onclick="rsExit('${id}')">Exit recovery</button>` : "")
+      + `</${tag}>`;
+  }
+
+  function rsPick(box) {
+    if (box.checked) rsPicked.add(box.value);
+    else rsPicked.delete(box.value);
+    rsButtons();
+  }
+
+  // Shows the phones, or what to do while there is none
+  function rsDraw(title, text) {
+    const any = rsPhones.length > 0;
+    rsEl("rsPhones").innerHTML = rsPhones.map(rsRow).join("");
+    rsShow("rsPhoneCard", any && !rsBusy);
+    rsShow("rsFlashCard", !rsBusy && rsPhones.some(p => !p.error));
+    rsShow("rsEmpty", !any && !rsBusy);
+    if (title) {
+      rsEl("rsEmptyTitle").textContent = title;
+      rsEl("rsEmptyNote").textContent = text || "";
+    }
+    rsButtons();
+  }
+
+  // Looks for phones by itself while the page is open
+  async function rsWatch() {
+    if (activeTab !== "restore" || rsBusy || rsLoading) return;
+    const res = await rsCall("restore_mode");
+    if (!res.ok || rsBusy || rsLoading || res.data.key === rsKey) return;
+    rsKey = res.data.key;
+    rsMode = res.data.mode;
+    rsCheck();
+  }
+  setInterval(rsWatch, 2000);
+
+  async function rsCheck() {
+    if (rsBusy || rsLoading) return;
+    rsLoading = true;
+    if (rsEl("rsAsk").open) rsEl("rsAsk").close();
+    rsShow("rsDeadBtn", false);
+    rsNote("rsPhoneNote", "");
+    rsRadio("erase").checked = false;
+    rsDraw("Reading the iPhone...");
+    const res = await rsCall("restore_check");
+    rsPhones = res.ok ? res.data.phones : [];
+    rsMax = res.ok ? res.data.max : 1;
+    rsReleases = {};
+    rsPhones.forEach(p => {
+      if (p.imei) rsImei[p.id] = p.imei;
+      p.imei = rsImei[p.id];
+    });
+    [...rsPicked].filter(id => !rsPhones.some(p => p.id === id)).forEach(id => rsPicked.delete(id));
+    // A phone that failed and does not show up may need the DFU steps
+    const lost = Object.entries(rsRuns).some(([id, r]) => r.broken && !rsPhones.some(p => p.id === id));
+    if (rsPhones.length && !rsDfuTimer) rsShow("rsDfuCard", lost);
+    if (!rsPhones.length) {
+      rsLoading = false;
+      if (!res.ok) rsDraw(rsMode === "busy" ? "A flash is running" : "Not ready yet", res.error);
+      else if (Object.keys(rsRuns).length) rsDraw("Waiting for the iPhone to come back");
+      else rsDraw("Plug in an iPhone", "Use a cable that also carries data, and plug it into the PC itself. Unlock the iPhone and tap Trust if it asks. You can plug in more than one.");
+      rsShow("rsDeadBtn", rsMode !== "busy");
+      return;
+    }
+    if (rsPhones.some(p => p.mode === "recovery")) rsNote("rsPhoneNote", "Exit recovery starts the iPhone normally. It deletes nothing.");
+    await rsLatest();
+  }
+
+  async function rsLatest() {
+    rsLoading = true;
+    rsReleases = {};
+    rsDraw();
+    const found = {};
+    await Promise.all(rsPhones.filter(p => !p.error).map(async p => {
+      const res = p.name ? await rsCall("restore_latest", p.id) : { ok: false, error: "" };
+      found[p.id] = res.ok ? res.data : { error: res.error };
+    }));
+    rsReleases = found;
+    rsLoading = false;
+    rsDraw();
+  }
+
+  function rsBegin(phones, warning, flashing) {
+    rsBusy = true;
+    Object.values(rsRuns).forEach(r => clearInterval(r.clock));
+    rsRuns = {};
+    rsEl("rsRuns").replaceChildren();
+    rsEl("rsWarn").textContent = warning;
+    phones.forEach(p => {
+      const card = rsEl("rsRunTpl").content.firstElementChild.cloneNode(true);
+      const part = (name) => card.querySelector(".r-" + name);
+      part("who").textContent = rsWho(p);
+      part("stages").style.display = flashing ? "" : "none";
+      part("close").onclick = () => {
+        card.remove();
+        delete rsRuns[p.id];
+        rsKey = null;
+      };
+      const began = Date.now();
+      const tick = () => {
+        const s = Math.floor((Date.now() - began) / 1000);
+        part("time").textContent = `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
+      };
+      tick();
+      rsRuns[p.id] = { part, clock: setInterval(tick, 1000), ended: false, broken: false };
+      rsEl("rsRuns").append(card);
+      rsStep({ id: p.id, stage: "untouched", text: "Starting" });
+    });
+    // The choice is made, so only the progress stays
+    if (flashing) rsShow("rsDfuCard", false);
+    rsDraw();
+    rsEl("page-restore").scrollTop = 0;
+  }
+
+  async function rsDownload() {
+    const files = rsFiles().filter(r => r.have !== r.size);
+    if (rsBusy || !files.length) return;
+    rsBegin(files.map(r => r.phone), "", false);
+    let res = { ok: true };
+    for (const r of files) {
+      // Stopping one stops the ones after it too
+      if (res.ok) res = await rsCall("restore_download", r.phone.id);
+      rsStep(res.ok ? { id: r.phone.id, end: "saved" } : { id: r.phone.id, end: "stopped", text: res.error });
+    }
+    rsBusy = false;
+    await rsLatest();
+  }
+
+  function rsStart() {
+    const choice = rsChoice(), phones = rsChosen(), many = phones.length > 1;
+    if (!phones.length) return;
+    if (choice === "update") return rsRun(phones, choice, false);
+    if (choice !== "erase") return;
+    rsAsked = phones;
+    rsEl("rsAskTitle").textContent = many ? `Erase these ${phones.length} iPhones?` : `Erase this ${phones[0].name}?`;
+    rsEl("rsAskList").innerHTML = phones.map(p => `<li>${escHtml(rsWho(p))}</li>`).join("");
+    rsEl("rsAskText").textContent = `Everything on ${many ? "them" : "it"} will be deleted. This cannot be undone. If an Apple Account is signed in, its password is needed afterwards.`
+      + (phones.some(p => p.find_my === null) ? ` Find My could not be read${many ? " on every iPhone" : ""}.` : "");
+    rsEl("rsAsk").showModal();
+  }
+
+  async function rsRun(phones, choice, confirmed) {
+    if (rsBusy || rsLoading || !phones.length) return;
+    rsBegin(phones, (phones.length > 1 ? "Do not unplug the iPhones, and leave the PC on. They restart a few times." : "Do not unplug the iPhone, and leave the PC on. It restarts a few times.")
+      + (choice === "update" ? " Keep it unlocked, it may ask for its passcode." : ""), true);
+    const res = await rsCall("restore_start", phones.map(p => p.id), choice, confirmed);
+    Object.entries(rsRuns).filter(([, r]) => !r.ended).forEach(([id]) => rsStep({ id, end: "failed", stage: "untouched",
+      text: res.error || "The flash stopped unexpectedly.", next: res.ok ? "" : "Nothing on the iPhone was changed." }));
+    rsEl("rsWarn").textContent = "";
+    if (Object.values(rsRuns).some(r => r.broken)) rsShow("rsDfuCard", true);
+    // What is on screen may no longer describe the phones, so look again
+    rsBusy = false;
+    rsKey = null;
+    rsButtons();
+  }
+
+  function rsStep(v) {
+    const run = rsRuns[v.id];
+    if (!run || run.ended) return;
+    const part = run.part;
+    const known = typeof v.percent === "number", good = v.end === "done" || v.end === "saved";
+    const titles = { done: v.text, saved: "iOS is downloaded and checked", stopped: "The download did not finish", failed: "The flash did not finish" };
+    part("step").textContent = v.end ? titles[v.end] : v.text || "";
+    part("pct").textContent = known ? v.percent + "%" : "";
+    const bar = part("bar");
+    // No percentage means a moving bar, so a silent step does not look stuck
+    bar.classList.toggle("wait", !v.end && !known);
+    bar.style.width = good ? "100%" : known ? v.percent + "%" : "0%";
+    part("track").style.display = !v.end || good ? "" : "none";
+    const at = good ? 3 : ["untouched", "recovery", "installing"].indexOf(v.stage);
+    if (at >= 0) Array.from(part("stages").children).forEach((li, n) => {
+      li.className = n < at ? "past" : n > at ? "" : v.end ? "bad" : "now";
+      li.firstElementChild.textContent = n < at ? "\u2713" : n === at && v.end ? "!" : n + 1;
+    });
+    part("stop").style.display = v.can_stop ? "" : "none";
+    if (!v.end) return;
+    clearInterval(run.clock);
+    run.ended = true;
+    run.broken = v.end === "failed" && v.stage !== "untouched";
+    part("close").style.display = "";
+    part("end").textContent = v.end === "done" ? "This iPhone starts by itself now. That can take a few minutes. Unplug it only when it shows the lock screen or Hello."
+      : v.end === "saved" ? "" : `${v.text} ${v.next || ""}`;
+  }
+
+  async function rsExit(id) {
+    rsLoading = true;
+    rsButtons();
+    const res = await rsCall("restore_exit", id);
+    rsLoading = false;
+    rsButtons();
+    if (res.ok) rsNote("rsPhoneNote", "The iPhone is restarting. If it comes back to the cable picture, it needs a restore.", "ok");
+    else rsNote("rsPhoneNote", res.error, "err");
+  }
+
+  // The iPhone 6s has other buttons for DFU mode
+  function rsDfuKind(home) {
+    if (rsDfuTimer) rsDfu();
+    rsNote("rsDfuNote", "");
+    rsShow("rsDfuNew", !home);
+    rsShow("rsDfuHome", home);
+    [["rsDfuNewBtn", !home], ["rsDfuHomeBtn", home]].forEach(([id, on]) => {
+      rsEl(id).classList.toggle("active", on);
+      rsEl(id).setAttribute("aria-pressed", on);
+    });
+  }
+
+  // Counts through the button presses and watches for DFU mode
+  function rsDfu() {
+    const home = rsEl("rsDfuHomeBtn").classList.contains("active");
+    const steps = Array.from(rsEl(home ? "rsDfuHome" : "rsDfuNew").querySelectorAll(".g-step"));
+    const finish = (text, cls) => {
+      clearInterval(rsDfuTimer);
+      rsDfuTimer = null;
+      rsEl("rsDfuBtn").textContent = "Start the timer";
+      steps.forEach(s => s.classList.remove("now", "past"));
+      rsNote("rsDfuNote", text, cls);
+      rsEl("rsDfuCount").textContent = "";
+    };
+    if (rsDfuTimer) return finish("");
+    const lengths = steps.map(s => Number(s.dataset.secs));
+    const total = lengths.reduce((a, b) => a + b, 0);
+    let t = -3;
+    rsEl("rsDfuBtn").textContent = "Stop";
+    const tick = async () => {
+      if (t < 0) {
+        rsNote("rsDfuNote", "Get ready.");
+        rsEl("rsDfuCount").textContent = -t;
+      }
+      else if (t >= total) return finish("DFU mode was not found. Try the steps again.", "err");
+      else {
+        let i = 0, left = t;
+        while (left >= lengths[i]) left -= lengths[i++];
+        steps.forEach((s, n) => { s.classList.toggle("now", n === i); s.classList.toggle("past", n < i); });
+        rsNote("rsDfuNote", "");
+        rsEl("rsDfuCount").textContent = lengths[i] - left;
+        if (i >= steps.length - 2) {
+          const timer = rsDfuTimer;
+          rsCall("restore_mode").then(res => {
+            if (timer !== rsDfuTimer || !res.ok) return;
+            if (res.data.mode === "dfu") finish("The iPhone is in DFU mode. Let go of the buttons.", "ok");
+          });
+        }
+      }
+      t++;
+    };
+    rsDfuTimer = setInterval(tick, 1000);
+    tick();
   }
 
   function escHtml(s) {
@@ -3088,6 +3625,11 @@
     },
     setLabel(text) {
       document.getElementById("labelInput").value = text;
+    },
+    restoreStep(v) { rsStep(v); },
+    restoreNotice(text) {
+      switchTab("restore");
+      rsEl("rsWarn").textContent = text;
     },
     overviewNote(text, stale) {
       const el = document.getElementById("ovNote");

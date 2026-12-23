@@ -219,6 +219,11 @@ pub fn hint(udid: &str) -> (&'static str, &'static str) {
 pub fn watch(stop: Arc<AtomicBool>, mut on_tick: impl FnMut()) {
     let mut unlisted_for = 0;
     while !stop.load(Ordering::Relaxed) {
+        // An iPhone that is being restored must be left alone
+        if crate::restore::running() {
+            std::thread::sleep(Duration::from_millis(500));
+            continue;
+        }
         let listed = run(3, usb_devices());
         let connected = listed.as_deref().unwrap_or(&[]);
         let missing = if connected.is_empty() && iphone_on_usb() {
@@ -468,6 +473,9 @@ fn provider(udid: &str) -> Result<UsbmuxdProvider, Fail> {
 
 /// Full scan of one iPhone.
 pub fn scan(udid: &str) -> Result<Telemetry, String> {
+    if crate::restore::running() {
+        return Err("An iPhone is being restored. Scan again after that.".into());
+    }
     let read = provider(udid).and_then(|prov| {
         run(12, async {
             let (mut ld, pf, _) = open_session(&prov).await?;
@@ -500,6 +508,9 @@ fn recheck(udid: &str, e: &Fail) {
 
 /// One live reading. The connection is kept open between readings.
 pub fn poll_live(udid: &str) -> Option<LiveSample> {
+    if crate::restore::running() {
+        return None;
+    }
     static OPEN: Mutex<Option<(String, u32, DiagnosticsRelayClient)>> = Mutex::new(None);
     let mut open = lock(&OPEN);
     let prov = provider(udid).ok()?;
@@ -521,6 +532,124 @@ pub fn poll_live(udid: &str) -> Option<LiveSample> {
     .ok()?;
     *open = Some((udid.to_string(), prov.device_id, diag));
     Some(live_sample(&b))
+}
+
+// ---------------------------------------------------------------- for a restore
+
+/// iPhones in normal use: (ID, ready to be read)
+pub fn connected() -> Vec<(String, bool)> {
+    let reg = lock(&REGISTRY);
+    let phones = reg.phones.iter().filter(|p| p.link != Link::NotAPhone);
+    phones.map(|p| (p.udid.clone(), p.link == Link::Ready)).collect()
+}
+
+/// What has to be known about an iPhone before it is restored
+pub struct Facts {
+    pub udid: String,
+    pub model: String,
+    pub ecid: u64,
+    pub chip: u64,
+    pub board: u64,
+    pub serial: String,
+    pub imei: Option<String>,
+    pub ios: Option<String>,
+    pub battery: Option<i64>,
+    pub find_my: Option<bool>,
+}
+
+async fn number(ld: &mut LockdownClient, key: &str) -> Result<u64, Fail> {
+    ld.get_value(Some(key), None)
+        .await?
+        .as_unsigned_integer()
+        .ok_or_else(|| Fail::Other(format!("no {key}")))
+}
+
+pub fn facts(udid: &str) -> Result<Facts, String> {
+    let read = provider(udid).and_then(|prov| {
+        run(12, async {
+            let (mut ld, _, serial) = open_session(&prov).await?;
+            let mut text = async |key: &str| match ld.get_value(Some(key), None).await {
+                Ok(v) => v.as_string().map(String::from),
+                Err(_) => None,
+            };
+            let (model, ios) = (text("ProductType").await, text("ProductVersion").await);
+            let imei = text("InternationalMobileEquipmentIdentity").await;
+            let battery = ld.get_value(Some("BatteryCurrentCapacity"), Some("com.apple.mobile.battery")).await;
+            let find_my = ld.get_value(Some("IsAssociated"), Some("com.apple.fmip")).await;
+            Ok(Facts {
+                udid: udid.to_string(),
+                model: model.ok_or_else(|| Fail::Other("no model".into()))?,
+                ecid: number(&mut ld, "UniqueChipID").await?,
+                chip: number(&mut ld, "ChipID").await?,
+                board: number(&mut ld, "BoardId").await?,
+                serial,
+                imei: imei.filter(|i| !i.is_empty()),
+                ios,
+                battery: battery.ok().and_then(|v| v.as_unsigned_integer()).map(|v| v as i64),
+                find_my: find_my.ok().and_then(|v| v.as_boolean()),
+            })
+        })
+    });
+    read.map_err(|e| {
+        recheck(udid, &e);
+        e.message()
+    })
+}
+
+/// The trust record, for the copy of the app that does the restore
+pub fn trust_record(udid: &str) -> Result<Vec<u8>, String> {
+    provider(udid)
+        .and_then(|prov| run(8, async { Ok(open_session(&prov).await?.1.serialize()?) }))
+        .map_err(|e| e.message())
+}
+
+/// An iPhone opened with a trust record that was handed over
+pub struct Trusted {
+    prov: UsbmuxdProvider,
+    record: PairingFile,
+    pub lockdown: LockdownClient,
+}
+
+pub async fn open_trusted(udid: &str, record: &[u8]) -> Result<Trusted, String> {
+    let open = async {
+        let record = PairingFile::from_bytes(record)?;
+        let devices = usb_devices().await?;
+        let dev = devices.iter().find(|d| d.udid == udid).ok_or(Fail::Gone)?;
+        let prov = dev.to_provider(service(), LABEL);
+        lock(&TRUSTED).insert(udid.to_string(), record);
+        let (lockdown, record, _) = open_session(&prov).await?;
+        Ok(Trusted { prov, record, lockdown })
+    };
+    tokio::time::timeout(Duration::from_secs(15), open)
+        .await
+        .unwrap_or(Err(Fail::Slow))
+        .map_err(|e| e.message())
+}
+
+impl Trusted {
+    /// Makes sure this is the chosen phone. It is asked over the connection that is
+    /// used afterwards, so other phones on the PC cannot be mixed up with it.
+    pub async fn must_be(&mut self, ecid: u64, model: &str) -> Result<(), String> {
+        let found = number(&mut self.lockdown, "UniqueChipID").await.map_err(|e| e.message())?;
+        let kind = self.lockdown.get_value(Some("ProductType"), None).await;
+        if found == ecid && kind.is_ok_and(|v| v.as_string() == Some(model)) {
+            Ok(())
+        } else {
+            Err("A different iPhone is connected than the one chosen. Nothing was changed.".into())
+        }
+    }
+
+    pub async fn service(&mut self, name: &str) -> Result<idevice::Idevice, String> {
+        let open = async {
+            let (port, ssl) = self.lockdown.start_service(name).await?;
+            let mut conn = self.prov.connect(port).await?;
+            if ssl {
+                conn.start_session(&self.record, false).await?;
+            }
+            Ok::<_, Fail>(conn)
+        };
+        open.await.map_err(|e| e.message())
+    }
 }
 
 // ---------------------------------------------------------------- values
@@ -687,7 +816,7 @@ fn has_usb_c(product_type: &str) -> bool {
 }
 
 /// Unknown (newer) models keep Apple's code, for example "iPhone99,1".
-fn marketing_name(product_type: &str) -> String {
+pub fn marketing_name(product_type: &str) -> String {
     let name = match product_type {
         "iPhone6,1" | "iPhone6,2" => "iPhone 5s",
         "iPhone7,2" => "iPhone 6",

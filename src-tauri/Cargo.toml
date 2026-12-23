@@ -30,10 +30,16 @@ ureq = { version = "2", features = ["json"] }
 ring = "0.17" # checksum of a downloaded update; already used by rustls
 
 # iPhones over USB, through the Apple service already on the PC (apple.rs)
-idevice = { version = "0.1.68", default-features = false, features = ["ring", "usbmuxd", "diagnostics_relay", "pair"] }
+idevice = { version = "0.1.68", default-features = false, features = ["ring", "usbmuxd", "diagnostics_relay", "pair", "tss", "restore_recovery", "preboard_service"] }
+# Lists iPhones in recovery mode, which are not on that service (recovery_usb.rs)
+nusb = "0.2"
 plist = "1"
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
-tokio = { version = "1", features = ["net", "rt-multi-thread", "time"] }
+tokio = { version = "1", features = ["fs", "io-util", "macros", "net", "rt-multi-thread", "time"] }
+
+# Checksums of downloaded iOS files (firmware.rs)
+sha1 = "0.10"
+sha2 = "0.10"
 
 # Print-to-PDF. Both are already part of Tauri; keep them at the versions wry uses.
 [target.'cfg(windows)'.dependencies]
