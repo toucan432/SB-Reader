@@ -96,7 +96,7 @@ pub fn check() -> Result<Value, String> {
             .into_iter()
             .map(|(udid, ready)| match ready.then(|| apple::facts(&udid)) {
                 Some(Ok(f)) => json!({
-                    "id": udid, "name": apple::marketing_name(&f.model), "ios": f.ios, "battery": f.battery, "find_my": f.find_my,
+                    "id": udid, "name": apple::marketing_name(&f.model), "label": f.label, "ios": f.ios, "battery": f.battery, "find_my": f.find_my,
                     "tail": f.serial.chars().rev().take(4).collect::<Vec<_>>().into_iter().rev().collect::<String>(),
                 }),
                 Some(Err(e)) => json!({ "error": e }),
@@ -161,7 +161,7 @@ pub fn transfer(from: &str, to: &str, password: Option<String>, confirmed: bool,
     save(from, &|mut v| {
         if v["end"] == "done" {
             // The card goes on with the second half
-            v = json!({ "stage": Stage::Untouched, "text": "The backup is complete" });
+            v = json!({ "stage": Stage::Untouched, "text": "The backup is complete", "second": true });
             *ended.lock().unwrap_or_else(|e| e.into_inner()) = "done".into();
         }
         say(v)

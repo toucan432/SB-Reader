@@ -749,9 +749,33 @@
   .rs-note.err { color: var(--red); }
   .rs-note.ok { color: var(--green); }
   .rs-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
-  .bk-form { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 12px; margin-top: 10px; }
-  .bk-form label { display: grid; gap: 4px; font-size: 12px; color: var(--text-dim); }
-  .bk-form select { min-width: 220px; }
+  .bk-hero { display: grid; grid-template-columns: minmax(0, 1fr) 64px minmax(0, 1fr); align-items: center; gap: 8px; margin-top: 12px; }
+  .bk-side { display: flex; flex-direction: column; align-items: center; gap: 12px; padding: 20px 16px 16px; border: 1px solid var(--border-sub); border-radius: 14px; background: var(--bg-chip); }
+  .bk-side small { font-size: 12.5px; font-weight: 600; color: var(--fg-muted); }
+  .bk-side .phone-pic { height: 132px; width: auto; }
+  .bk-side select { width: 100%; max-width: 280px; }
+  .bk-arrow { justify-self: center; width: 40px; height: 40px; border-radius: 50%; background: var(--blue); display: grid; place-items: center; }
+  .bk-arrow svg { width: 20px; height: 20px; }
+  .bk-go { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: center; gap: 12px; margin-top: 16px; }
+  .bk-go label { display: grid; gap: 4px; font-size: 12px; color: var(--fg-muted); }
+  .bk-go .btn-primary { padding: 10px 28px; font-size: 14px; }
+  #bkMoveNote { text-align: center; }
+  .bk-tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 12px; margin-top: 12px; }
+  .bk-tile { display: flex; flex-direction: column; align-items: center; text-align: center; gap: 4px; padding: 18px 14px 14px; border: 1px solid var(--border-sub); border-radius: 14px; background: var(--bg-chip); }
+  .bk-tile .phone-pic { height: 104px; width: auto; margin-bottom: 8px; }
+  .bk-tile .rs-name { font-size: 15.5px; overflow-wrap: anywhere; }
+  .bk-tile .rs-ios { color: var(--fg-muted); }
+  .bk-tile .btn { margin-top: auto; width: 100%; }
+  .bk-tile .rs-ios:last-of-type { margin-bottom: 12px; }
+  .bk-run { display: flex; align-items: center; gap: 24px; }
+  .bk-run-pic .phone-pic { height: 120px; width: auto; }
+  .bk-run-main { flex: 1; min-width: 0; }
+  .bk-bar { margin-top: 16px; }
+  .bk-bar > div:first-child { display: flex; justify-content: space-between; font-size: 13px; font-weight: 600; color: var(--fg-title); font-variant-numeric: tabular-nums; }
+  .bk-bar.later { opacity: .45; }
+  .bk-bar .bar-track { height: 12px; border-radius: 6px; margin-top: 6px; }
+  .bk-bar .bar-fill { border-radius: 6px; }
+  @media (max-width: 640px) { .bk-side .phone-pic { height: 96px; } .bk-run-pic { display: none; } }
   .rs-phone { display: flex; align-items: center; gap: 14px; }
   .rs-phone + .rs-phone { border-top: 1px solid var(--border-sub); margin-top: 10px; padding-top: 10px; }
   label.rs-phone { cursor: pointer; }
@@ -2030,38 +2054,45 @@
         </span>
       </div>
       <div id="bkRun" class="card" style="display:none">
-        <div class="rs-row">
-          <div>
-            <div id="bkStep" class="rs-now" role="status"></div>
-            <div id="bkDetail" class="rs-detail"></div>
+        <div class="bk-run">
+          <div id="bkRunPic" class="bk-run-pic"></div>
+          <div class="bk-run-main">
+            <div class="rs-row">
+              <div>
+                <div id="bkStep" class="rs-now" role="status"></div>
+                <div id="bkDetail" class="rs-detail"></div>
+              </div>
+              <span class="btn-group">
+                <button id="bkStop" class="btn" onclick="this.disabled=true; pyCall('backup_stop')">Stop</button>
+                <button id="bkClose" class="btn" onclick="rsShow('bkRun', false)">Close</button>
+              </span>
+            </div>
+            <div id="bkBars"></div>
+            <div id="bkEnd" class="rs-end"></div>
           </div>
-          <span class="btn-group" style="gap:12px">
-            <span id="bkPct" class="rs-pct"></span>
-            <button id="bkStop" class="btn" onclick="this.disabled=true; pyCall('backup_stop')">Stop</button>
-            <button id="bkClose" class="btn" onclick="rsShow('bkRun', false)">Close</button>
-          </span>
         </div>
-        <div id="bkTrack" class="bar-track rs-run-bar"><div id="bkBar" class="bar-fill bat-ok"></div></div>
-        <div id="bkEnd" class="rs-end"></div>
-      </div>
-      <div class="card">
-        <div class="tbl-title">Connected iPhones</div>
-        <div id="bkPhones"></div>
       </div>
       <div id="bkMove" class="card" style="display:none">
-        <div class="tbl-title">Put data on an iPhone</div>
-        <div class="bk-form">
-          <label>From <select id="bkFrom" class="input-flat" onchange="bkForm()"></select></label>
-          <label>To <select id="bkTo" class="input-flat" onchange="bkForm()"></select></label>
-          <label id="bkPassBox" style="display:none">Backup password <input id="bkPass" class="input-flat" type="password" autocomplete="off"></label>
+        <div class="tbl-title">Move data to an iPhone</div>
+        <div class="bk-hero">
+          <div class="bk-side"><small>From</small><div id="bkFromPic"></div><select id="bkFrom" class="input-flat" aria-label="From" onchange="bkForm()"></select></div>
+          <div class="bk-arrow"><svg viewBox="0 0 20 20" fill="none" stroke="#fff" stroke-width="2.200" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 10h14M11 4l6 6-6 6"/></svg></div>
+          <div class="bk-side"><small>To</small><div id="bkToPic"></div><select id="bkTo" class="input-flat" aria-label="To" onchange="bkForm()"></select></div>
+        </div>
+        <div class="bk-go">
+          <label id="bkPassBox" style="display:none">Backup password, if it has one <input id="bkPass" class="input-flat" type="password" autocomplete="off"></label>
           <button id="bkGo" class="btn btn-primary" onclick="bkAsk()">Start transfer</button>
         </div>
         <div id="bkMoveNote" class="rs-note"></div>
       </div>
       <div class="card">
+        <div class="tbl-title">Connected iPhones</div>
+        <div id="bkPhones"></div>
+      </div>
+      <div class="card">
         <div class="tbl-title">Backups on this PC</div>
         <div id="bkList"></div>
-        <div class="rs-note">A backup holds photos, messages, contacts, settings and app data. Apps come from the App Store again. Saved passwords and Health data are only in it when a backup password is set on the iPhone. The files are private: delete them when the customer has the phone back.</div>
+        <details class="rs-note"><summary>What is in a backup?</summary>Photos, messages, contacts, settings and app data. Apps come from the App Store again. Saved passwords and Health data are only in it when a backup password is set on the iPhone. The files are private: delete them when the customer has the phone back.</details>
       </div>
       <dialog id="bkDialog" class="rs-ask">
         <div class="tbl-title" id="bkDialogTitle"></div>
@@ -3378,9 +3409,12 @@
   }
 
   // ---------------------------------------------------------------- iPhone backup
-  let bkPhones = [], bkSaved = [], bkBusy = false, bkLoading = false, bkEnded = false, bkLooked = 0, bkFree = null;
+  let bkPhones = [], bkSaved = [], bkBusy = false, bkLoading = false, bkEnded = false, bkLooked = 0, bkHalf = 0;
 
-  const bkWho = (p) => `${p.name}, serial ending in ${p.tail}`;
+  // The serial is only shown when two iPhones cannot be told apart without it
+  const bkTwin = (p) => bkPhones.some(o => o !== p && !o.error && o.name === p.name && o.label === p.label);
+  const bkLabel = (p) => [p.label && p.label !== "iPhone" ? p.label : "", bkTwin(p) ? "serial ends in " + p.tail : ""].filter(Boolean).join(", ");
+  const bkWho = (p) => p.name + (bkLabel(p) ? ` (${bkLabel(p)})` : "");
 
   async function bkCheck() {
     if (bkBusy || bkLoading) return;
@@ -3392,7 +3426,6 @@
     if (res.ok) {
       bkPhones = res.data.phones;
       bkSaved = res.data.backups;
-      bkFree = res.data.free;
     }
     bkDraw(res.ok ? "" : res.error);
   }
@@ -3403,13 +3436,14 @@
 
   function bkDraw(error) {
     const off = bkBusy ? " disabled" : "";
+    const tile = (pic, name, lines, button) => `<div class="bk-tile">${phonePic(pic)}<div class="rs-name">${name}</div>${lines.filter(Boolean).map(l => `<div class="rs-ios">${escHtml(l)}</div>`).join("")}${button}</div>`;
     rsEl("bkPhones").innerHTML = error ? `<div class="rs-note err">${escHtml(error)}</div>`
       : bkBusy ? `<div class="rs-note">Working. Do not unplug the iPhone.</div>`
       : !bkPhones.length ? `<div class="rs-note">Plug in an iPhone, unlock it and tap Trust.</div>`
-      : bkPhones.map((p, n) => p.error ? `<div class="rs-phone">${phonePic("iPhone")}<div class="rs-id"><div class="rs-name">iPhone</div><div class="rs-ios">${escHtml(p.error)}</div></div></div>`
-        : `<div class="rs-phone">${phonePic(p.name)}<div class="rs-id"><div class="rs-name">${escHtml(p.name)}</div><div class="rs-ios">iOS ${escHtml(p.ios || "?")}, serial ending in ${escHtml(p.tail)}</div></div><button class="btn btn-primary" onclick="bkBackup(${n})">Back up</button></div>`).join("");
+      : `<div class="bk-tiles">${bkPhones.map((p, n) => p.error ? tile("iPhone", "iPhone", [p.error], "")
+        : tile(p.name, escHtml(p.name), [bkLabel(p), `iOS ${p.ios || "?"}`], `<button class="btn btn-primary" onclick="bkBackup(${n})">Back up</button>`)).join("")}</div>`;
     rsEl("bkList").innerHTML = !bkSaved.length ? `<div class="rs-note">None yet.</div>`
-      : bkSaved.map((b, n) => `<div class="rs-phone">${phonePic(b.model)}<div class="rs-id"><div class="rs-name">${escHtml(b.name)}${b.locked ? '<span class="val-pill">Password</span>' : ""}</div><div class="rs-ios">${escHtml(b.model)}, iOS ${escHtml(b.ios)}, ${escHtml(b.date)}, ${rsGb(b.size)}</div></div><button class="btn" onclick="bkDelete(${n})"${off}>Delete</button></div>`).join("");
+      : `<div class="bk-tiles">${bkSaved.map((b, n) => tile(b.model, escHtml(b.name) + (b.locked ? '<span class="val-pill">Password</span>' : ""), [`${b.model}, iOS ${b.ios}`, `${b.date}, ${rsGb(b.size)}`], `<button class="btn" onclick="bkDelete(${n})"${off}>Delete</button>`)).join("")}</div>`;
     // Keep what was picked while the list is refreshed
     const good = bkPhones.filter(p => !p.error), keep = (id, options) => {
       const box = rsEl(id), was = box.value;
@@ -3431,11 +3465,14 @@
 
   function bkForm() {
     const p = bkPicked(), same = p.live && p.to && p.id === p.to.id;
+    const from = p.live ? bkPhones.find(o => o.id === p.id) : null;
+    rsEl("bkFromPic").innerHTML = phonePic(from ? from.name : p.saved ? p.saved.model : "iPhone");
+    rsEl("bkToPic").innerHTML = phonePic(p.to ? p.to.name : "iPhone");
     rsShow("bkPassBox", !!p.live || !!(p.saved && p.saved.locked));
     rsEl("bkGo").disabled = bkBusy || !p.to || same || p.to.find_my === true;
     rsNote("bkMoveNote", same ? "Pick two different iPhones, or a backup."
       : p.to && p.to.find_my === true ? "Find My is on. Turn it off on the iPhone that receives the data: Settings, your name, Find My."
-      : p.live ? "Makes a backup of the first iPhone and puts it on the second one. The password is only needed if a backup password is set on the first iPhone." : "", p.to && p.to.find_my === true ? "err" : "");
+      : p.live ? "Everything on the second iPhone is replaced." : "", p.to && p.to.find_my === true ? "err" : "");
   }
 
   function bkQuestion(title, text, yes, go) {
@@ -3472,7 +3509,12 @@
     if (bkBusy) return;
     bkBusy = true;
     bkEnded = false;
+    bkHalf = 0;
     rsEl("bkPass").value = "";
+    const put = fn === "backup_put", phone = bkPhones.find(p => p.id === args[0]);
+    rsEl("bkRunPic").innerHTML = phonePic(phone ? phone.name : "iPhone");
+    rsEl("bkBars").innerHTML = (put && args[2] ? ["Back up the first iPhone", "Put data on the new iPhone"] : [put ? "Put data on iPhone" : "Back up"])
+      .map(name => `<div class="bk-bar later"><div><span>${name}</span><span class="bk-num"></span></div><div class="bar-track rs-run-bar"><div class="bar-fill bat-ok"></div></div></div>`).join("");
     bkShow({ text: "Starting" });
     rsShow("bkRun", true);
     bkDraw();
@@ -3486,12 +3528,17 @@
 
   function bkShow(v) {
     const known = typeof v.percent === "number", good = v.end === "done";
+    if (v.second) bkHalf = 1;
     rsEl("bkStep").textContent = v.end && !good ? "It did not finish" : v.text || "";
     rsEl("bkDetail").textContent = v.detail || "";
-    rsEl("bkPct").textContent = known ? v.percent + "%" : "";
-    rsEl("bkBar").classList.toggle("wait", !v.end && !known);
-    rsEl("bkBar").style.width = good ? "100%" : known ? v.percent + "%" : "0%";
-    rsShow("bkTrack", !v.end || good);
+    document.querySelectorAll("#bkBars .bk-bar").forEach((bar, n) => {
+      const fill = bar.querySelector(".bar-fill"), full = good || n < bkHalf, now = n === bkHalf && !v.end;
+      bar.classList.toggle("later", n > bkHalf && !good);
+      fill.classList.toggle("wait", now && !known);
+      if (full) fill.style.width = "100%";
+      else if (now) fill.style.width = known ? v.percent + "%" : "0%";
+      if (full || now) bar.querySelector(".bk-num").textContent = full ? "Done" : known ? v.percent + "%" : "";
+    });
     rsShow("bkStop", !!v.can_stop);
     if (!v.can_stop) rsEl("bkStop").disabled = false;
     rsShow("bkClose", !!v.end);

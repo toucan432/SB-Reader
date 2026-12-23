@@ -546,6 +546,8 @@ pub fn connected() -> Vec<(String, bool)> {
 /// What has to be known about an iPhone before it is restored
 pub struct Facts {
     pub udid: String,
+    /// The name its owner gave it
+    pub label: String,
     pub model: String,
     pub ecid: u64,
     pub chip: u64,
@@ -574,10 +576,12 @@ pub fn facts(udid: &str) -> Result<Facts, String> {
             };
             let (model, ios) = (text("ProductType").await, text("ProductVersion").await);
             let imei = text("InternationalMobileEquipmentIdentity").await;
+            let label = text("DeviceName").await.unwrap_or_default();
             let battery = ld.get_value(Some("BatteryCurrentCapacity"), Some("com.apple.mobile.battery")).await;
             let find_my = ld.get_value(Some("IsAssociated"), Some("com.apple.fmip")).await;
             Ok(Facts {
                 udid: udid.to_string(),
+                label,
                 model: model.ok_or_else(|| Fail::Other("no model".into()))?,
                 ecid: number(&mut ld, "UniqueChipID").await?,
                 chip: number(&mut ld, "ChipID").await?,
