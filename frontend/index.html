@@ -760,7 +760,9 @@
   #rsRuns { display: flex; flex-direction: column; gap: 9px; }
   #rsRuns:empty { display: none; }
   #rsWarn { margin: 0; }
-  .rs-pic { width: 26px; height: 44px; flex-shrink: 0; color: var(--fg-muted); }
+  .phone-pic { display: block; width: 62px; height: 84px; flex-shrink: 0; filter: drop-shadow(0 3px 5px rgba(0,0,0,.35)); }
+  .hero-pic:empty { display: none; }
+  .hero-pic .phone-pic { width: 46px; height: 62px; }
   .rs-id { flex: 1; min-width: 0; }
   .rs-name { font-size: 17px; font-weight: 700; color: var(--fg-title); }
   .rs-name .val-pill { font-size: 11.5px; margin-left: 6px; vertical-align: 2px; }
@@ -772,7 +774,7 @@
   .rs-v.warn { color: var(--amber); }
   body.mode-light .rs-v.warn, body.mode-light .rs-box { color: #92400e; }
   .rs-empty { display: flex; flex-direction: column; align-items: center; text-align: center; padding: 34px 20px 28px; }
-  .rs-empty .rs-pic { width: 40px; height: 68px; margin-bottom: 14px; }
+  .rs-empty .phone-pic { width: 118px; height: 160px; margin-bottom: 18px; }
   .rs-empty .rs-note { max-width: 460px; }
   .rs-empty .btn { margin-top: 18px; }
   .rs-box { font-size: 12.5px; line-height: 1.5; border: 1px solid var(--amber-border); border-radius: 4px; background: var(--amber-soft); color: var(--amber); padding: 8px 12px; margin-top: 12px; }
@@ -1585,6 +1587,17 @@
 </style>
 </head>
 <body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <defs>
+    <linearGradient id="ppSteel" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#e3e6ec"/><stop offset=".45" stop-color="#8b919c"/><stop offset="1" stop-color="#d5d9e0"/></linearGradient>
+    <linearGradient id="ppBack" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#5d6b80"/><stop offset="1" stop-color="#2a3342"/></linearGradient>
+    <linearGradient id="ppBackA" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#4f7f86"/><stop offset="1" stop-color="#203c46"/></linearGradient>
+    <linearGradient id="ppSky" x1="0" y1="0" x2=".6" y2="1"><stop offset="0" stop-color="#1b2a63"/><stop offset=".5" stop-color="#6a3fa8"/><stop offset="1" stop-color="#f08a5d"/></linearGradient>
+    <linearGradient id="ppSea" x1="0" y1="0" x2=".6" y2="1"><stop offset="0" stop-color="#0b2f4a"/><stop offset=".55" stop-color="#117a8b"/><stop offset="1" stop-color="#7fd8a6"/></linearGradient>
+    <linearGradient id="ppGlare" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#fff" stop-opacity=".3"/><stop offset="1" stop-color="#fff" stop-opacity="0"/></linearGradient>
+    <radialGradient id="ppLens" cx=".35" cy=".35" r=".8"><stop offset="0" stop-color="#6f8fc4"/><stop offset=".45" stop-color="#17202f"/><stop offset="1" stop-color="#05070b"/></radialGradient>
+  </defs>
+</svg>
 <div id="bootOverlay" class="boot-overlay">
   <div class="boot-spinner"></div>
   <div class="boot-title">SB-Reader</div>
@@ -1624,6 +1637,7 @@
           <div id="gradePill" class="grade-pill">Battery Health</div>
         </div>
         <div class="v-sep"></div>
+        <div id="heroPic" class="hero-pic"></div>
         <div class="hero-mid">
           <div id="deviceTitle" class="device-title">No Phone Connected</div>
           <div class="label-row">
@@ -1891,10 +1905,12 @@
         <div class="page-title">iPhone Restore</div>
         <span class="btn-group">
           <button id="rsDeadBtn" class="btn" style="display:none" onclick="rsDead()">iPhone does not start?</button>
+          <button id="rsAppleBtn" class="btn" title="For when Windows stops seeing iPhones. Nothing on the iPhone is changed." onclick="appleReset()">Reset Apple services</button>
           <button id="rsCheckBtn" class="btn" onclick="rsCheck()">Check again</button>
         </span>
       </div>
       <div id="rsWarn" class="rs-box"></div>
+      <div id="rsAppleNote" class="rs-note" role="status"></div>
       <div id="rsRuns"></div>
       <template id="rsRunTpl">
         <div class="card">
@@ -1921,7 +1937,7 @@
         </div>
       </template>
       <div id="rsEmpty" class="card rs-empty">
-        <svg class="rs-pic" viewBox="0 0 26 44" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><rect x="1.5" y="1.5" width="23" height="41" rx="5"/><path d="M10 6h6"/><path d="M9.5 38h7"/></svg>
+        <div id="rsEmptyPic"></div>
         <div id="rsEmptyTitle" class="rs-now">Looking for an iPhone...</div>
         <div id="rsEmptyNote" class="rs-note"></div>
       </div>
@@ -1960,8 +1976,9 @@
           </span>
         </div>
         <div class="seg-group">
-          <button id="rsDfuNewBtn" class="seg-btn active" aria-pressed="true" onclick="rsDfuKind(false)">iPhone 8 and newer</button>
-          <button id="rsDfuHomeBtn" class="seg-btn" aria-pressed="false" onclick="rsDfuKind(true)">iPhone 6s</button>
+          <button id="rsDfuNewBtn" class="seg-btn active" aria-pressed="true" onclick="rsDfuKind('New')">iPhone 8 and newer</button>
+          <button id="rsDfu7Btn" class="seg-btn" aria-pressed="false" onclick="rsDfuKind('7')">iPhone 7</button>
+          <button id="rsDfuHomeBtn" class="seg-btn" aria-pressed="false" onclick="rsDfuKind('Home')">iPhone 6, 6s and first SE</button>
         </div>
         <div class="rs-note">Plug the iPhone in first. The screen has to stay black at the end. If a logo shows up, start again.</div>
         <div id="rsDfuNew">
@@ -1971,8 +1988,12 @@
           <div class="g-step" data-secs="5"><span class="g-num">4</span><span>Keep holding it, and also hold <span class="kbd">Volume down</span></span></div>
           <div class="g-step" data-secs="15"><span class="g-num">5</span><span>Let go of the <span class="kbd">Side button</span>, keep holding <span class="kbd">Volume down</span></span></div>
         </div>
+        <div id="rsDfu7" style="display:none">
+          <div class="g-step" data-secs="8"><span class="g-num">1</span><span>Hold <span class="kbd">Volume down</span> and the <span class="kbd">Side button</span> together</span></div>
+          <div class="g-step" data-secs="15"><span class="g-num">2</span><span>Let go of the <span class="kbd">Side button</span>, keep holding <span class="kbd">Volume down</span></span></div>
+        </div>
         <div id="rsDfuHome" style="display:none">
-          <div class="g-step" data-secs="8"><span class="g-num">1</span><span>Hold the <span class="kbd">Home button</span> and the <span class="kbd">Side button</span> together</span></div>
+          <div class="g-step" data-secs="8"><span class="g-num">1</span><span>Hold the <span class="kbd">Home button</span> and the <span class="kbd">Side button</span> together (on the first SE it is on top)</span></div>
           <div class="g-step" data-secs="15"><span class="g-num">2</span><span>Let go of the <span class="kbd">Side button</span>, keep holding the <span class="kbd">Home button</span></span></div>
         </div>
         <div id="rsDfuNote" class="rs-note"></div>
@@ -2166,6 +2187,10 @@
           <div class="set-row">
             <div><div class="set-title">ADB Engine</div><div class="set-desc">Restart server if a phone hangs or stops responding</div></div>
             <button class="btn" onclick="pyCall('restart_adb_server')">Restart ADB</button>
+          </div>
+          <div class="set-row">
+            <div><div class="set-title">Apple Services</div><div class="set-desc">Restart them if Windows stops seeing iPhones. Windows asks for permission.</div><div id="setAppleNote" class="rs-note" role="status"></div></div>
+            <button id="setAppleBtn" class="btn" onclick="appleReset()">Reset</button>
           </div>
           <div class="set-row">
             <div><div class="set-title">Manual Scan</div><div class="set-desc">Run a fresh diagnostic scan on the selected phone</div></div>
@@ -3045,7 +3070,7 @@
   }
 
   function rsRow(p) {
-    const pic = document.querySelector("#rsEmpty .rs-pic").outerHTML, many = rsPhones.length > 1;
+    const pic = phonePic(p.name || "iPhone"), many = rsPhones.length > 1;
     if (p.error) return `<div class="rs-phone">${pic}<div class="rs-id"><div class="rs-name">iPhone</div><div class="rs-ios">${escHtml(p.error)}</div></div></div>`;
     const r = rsReleases[p.id], mode = { recovery: "Recovery mode", dfu: "DFU mode" }[p.mode];
     const now = p.ios ? `iOS ${escHtml(p.ios)}` : "", next = r && r.file ? escHtml(r.version) : "";
@@ -3210,6 +3235,7 @@
     rsEl("rsAskTitle").textContent = many ? `Erase these ${phones.length} iPhones?` : `Erase this ${phones[0].name}?`;
     rsEl("rsAskList").innerHTML = phones.map(p => `<li>${escHtml(rsWho(p))}</li>`).join("");
     rsEl("rsAskText").textContent = `Everything on ${many ? "them" : "it"} will be deleted. This cannot be undone. If an Apple Account is signed in, its password is needed afterwards.`
+      + (phones.some(p => p.tried === false) ? " SB-Reader has not been tried on a real phone of this model yet. If it stops halfway, iTunes or Apple Devices can finish the restore." : "")
       + (phones.some(p => p.find_my === null) ? ` Find My could not be read${many ? " on every iPhone" : ""}.` : "");
     rsEl("rsAsk").showModal();
   }
@@ -3297,22 +3323,33 @@
     rsEl("rsDfuCard").scrollIntoView({ block: "end" });
   }
 
-  // The iPhone 6s has other buttons for DFU mode
-  function rsDfuKind(home) {
+  // Older iPhones have other buttons for DFU mode
+  let rsDfuFor = "New";
+  function rsDfuKind(kind) {
     if (rsDfuTimer) rsDfu();
     rsNote("rsDfuNote", "");
-    rsShow("rsDfuNew", !home);
-    rsShow("rsDfuHome", home);
-    [["rsDfuNewBtn", !home], ["rsDfuHomeBtn", home]].forEach(([id, on]) => {
-      rsEl(id).classList.toggle("active", on);
-      rsEl(id).setAttribute("aria-pressed", on);
+    rsDfuFor = kind;
+    ["New", "7", "Home"].forEach(k => {
+      rsShow("rsDfu" + k, k === kind);
+      rsEl(`rsDfu${k}Btn`).classList.toggle("active", k === kind);
+      rsEl(`rsDfu${k}Btn`).setAttribute("aria-pressed", k === kind);
     });
+  }
+
+  // Apple's Windows service sometimes stops seeing iPhones
+  async function appleReset() {
+    const buttons = ["rsAppleBtn", "setAppleBtn"], notes = ["rsAppleNote", "setAppleNote"];
+    buttons.forEach(id => rsEl(id).disabled = true);
+    notes.forEach(id => rsNote(id, "Restarting Apple's service. Choose Yes if Windows asks."));
+    const res = await rsCall("restart_apple_service");
+    buttons.forEach(id => rsEl(id).disabled = false);
+    notes.forEach(id => rsNote(id, res.ok ? res.data : res.error, res.ok ? "ok" : "err"));
+    rsKey = null;  // look at the phones again
   }
 
   // Counts through the button presses and watches for DFU mode
   function rsDfu() {
-    const home = rsEl("rsDfuHomeBtn").classList.contains("active");
-    const steps = Array.from(rsEl(home ? "rsDfuHome" : "rsDfuNew").querySelectorAll(".g-step"));
+    const steps = Array.from(rsEl("rsDfu" + rsDfuFor).querySelectorAll(".g-step"));
     const finish = (text, cls) => {
       clearInterval(rsDfuTimer);
       rsDfuTimer = null;
@@ -3354,6 +3391,46 @@
     rsDfuTimer = setInterval(tick, 1000);
     tick();
   }
+
+  // A front and back view that fits the model: own drawings, no photos
+  function phonePic(name) {
+    const apple = /iPhone/i.test(name);
+    const home = apple && /iPhone (6|7|8|SE)/.test(name);
+    const island = apple && /iPhone (14 Pro|1[5-9]|Air)/.test(name);
+    const small = /SE \(1st|mini/.test(name);
+    const lens = (x, y, r) => `<circle cx="${x}" cy="${y}" r="${r}" fill="#0b0e14" stroke="#aab1bd" stroke-width=".7"/><circle cx="${x}" cy="${y}" r="${r * .62}" fill="url(#ppLens)"/>`;
+    const flash = (x, y) => `<circle cx="${x}" cy="${y}" r="1.3" fill="#fff3cf"/>`;
+    const bump = (w, h, r) => `<rect x="32" y="6" width="${w}" height="${h}" rx="${r}" fill="#fff" fill-opacity=".13" stroke="#fff" stroke-opacity=".22" stroke-width=".5"/>`;
+    let camera;
+    if (!apple) camera = lens(40, 14, 4) + lens(40, 25, 4) + lens(40, 36, 4) + flash(48, 14);
+    else if (home) camera = /Plus/.test(name) && !/ 6/.test(name) ? bump(20, 9, 4.5) + lens(37, 10.5, 3.1) + lens(45.5, 10.5, 3.1) + flash(56, 10.5) : lens(38, 11, 3.4) + flash(45, 11);
+    else if (/iPhone (X|XS|XS Max)$/.test(name)) camera = bump(10, 24, 5) + lens(37, 11.5, 3.2) + flash(37, 18) + lens(37, 24.5, 3.2);
+    else if (/iPhone XR|iPhone (16e|Air)/.test(name)) camera = lens(38, 12, 4) + flash(38, 20);
+    else if (/Pro/.test(name)) camera = bump(23, 23, 6.5) + lens(38, 12, 3.9) + lens(38, 23, 3.9) + lens(48.5, 17.5, 3.9) + flash(50, 9.5);
+    else camera = bump(21, 21, 6) + (/iPhone (13|14|15)/.test(name) ? lens(38, 12, 3.7) + lens(47, 21, 3.7) : lens(38, 11.8, 3.7) + lens(38, 21.2, 3.7)) + flash(47.5, 12);
+    const screen = home ? { x: 6, y: 23, w: 40, h: 74, r: 1 } : { x: 5.2, y: 13.2, w: 41.6, h: 93.6, r: apple ? 6.4 : 4.4 };
+    const top = home ? `<rect x="22" y="16.6" width="8" height="1.3" rx=".6" fill="#3a3f49"/><circle cx="26" cy="103" r="4" fill="#0b0d12" stroke="#7d8490" stroke-width=".7"/>`
+      : island ? `<rect x="19.5" y="16" width="13" height="3.8" rx="1.9" fill="#000"/>`
+      : apple ? `<path d="M15 13h22c-1.2 0-1.6.8-1.6 1.8 0 1.7-1.2 2.7-2.8 2.7H19.400c-1.600 0-2.800-1-2.800-2.700 0-1-.4-1.800-1.600-1.800z" fill="#07090d"/>`
+      : `<circle cx="26" cy="17.500" r="1.500" fill="#000"/>`;
+    const { x, y, w, h, r } = screen, body = apple ? 9 : 7;
+    const bar = home ? "" : `<rect x="18.500" y="103.300" width="15" height="1.200" rx=".6" fill="#fff" fill-opacity=".8"/>`;
+    return `<svg class="phone-pic" viewBox="0 0 84 114" aria-hidden="true"><g${small ? ` transform="translate(6 8) scale(.86)"` : ""}>`
+      + `<g transform="translate(-24.500 0)"><rect x="26.500" y="1.500" width="50" height="102" rx="${body}" fill="url(#${apple ? "ppBack" : "ppBackA"})" stroke="url(#ppSteel)" stroke-width="1.400"/><g transform="translate(-1.500 0)">${camera}</g></g><g transform="translate(31 0)">`
+      + `<rect x="1.500" y="9.500" width="49" height="101" rx="${body}" fill="#07090d" stroke="url(#ppSteel)" stroke-width="1.600"/>`
+      + `<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="${r}" fill="url(#${apple ? "ppSky" : "ppSea"})"/>`
+      + `<path d="M${x} ${y + h * .72}c${w * .3}-12 ${w * .55} 9 ${w} -7v${h * .28 + 7 - r}a${r} ${r} 0 0 1-${r} ${r}h-${w - 2 * r}a${r} ${r} 0 0 1-${r}-${r}z" fill="#fff" fill-opacity=".13"/>`
+      + `<path d="M${x + r} ${y}h${w * .62}L${x} ${y + h * .62}V${y + r}a${r} ${r} 0 0 1 ${r}-${r}z" fill="url(#ppGlare)"/>`
+      + top + bar + `</g></g></svg>`;
+  }
+
+  function drawHeroPic(title) {
+    const box = document.getElementById("heroPic"), real = title && title !== "-" && !/No Phone/i.test(title);
+    if (box.dataset.of === (title || "")) return;
+    box.dataset.of = title || "";
+    box.innerHTML = real ? phonePic(title) : "";
+  }
+  document.getElementById("rsEmptyPic").innerHTML = phonePic("iPhone 13");
 
   function escHtml(s) {
     return String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
@@ -3750,6 +3827,7 @@
       gp.className = "grade-pill " + (d.grade_cls || "");
 
       document.getElementById("deviceTitle").textContent = d.device_title;
+    drawHeroPic(d.device_title);
       document.getElementById("chipSoh").textContent = d.chip_soh;
       document.getElementById("chipTemp").textContent = d.chip_temp;
       document.getElementById("chipVolt").textContent = d.chip_volt;

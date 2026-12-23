@@ -2158,6 +2158,16 @@ async fn restore_exit(id: String) -> Value {
     off_thread(move || restore::exit_recovery(&id).map(|_| Value::Null)).await
 }
 
+/// Not while an iPhone is flashed: the flash goes through this service
+#[tauri::command]
+async fn restart_apple_service() -> Value {
+    off_thread(|| match restore::AppUpdate::begin() {
+        Some(_no_flash) => apple::restart_service().map(Value::from),
+        None => Err("An iPhone is being flashed. Wait until it is done.".into()),
+    })
+    .await
+}
+
 #[tauri::command]
 async fn restore_mode() -> Value {
     off_thread(|| Ok(restore::plugged())).await
@@ -2243,6 +2253,7 @@ pub fn run() {
             restore_start,
             restore_exit,
             restore_mode,
+            restart_apple_service,
         ])
         .run(tauri::generate_context!())
         .expect("error while running SB-Reader");

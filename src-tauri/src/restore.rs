@@ -75,11 +75,20 @@ impl Choice {
 
 // ---------------------------------------------------------------- models
 
-/// Chip, board and model of the iPhones that can be restored: iPhone 6s and 6s
-/// Plus, and iPhone 8 to iPhone 14 and 14 Plus. Apple's signing server gave no
-/// clear answer for newer chips. The 6s was made with two chips, and each has its
-/// own part in the iOS file.
+/// Chip, board and model of the iPhones that can be restored: every one from the
+/// iPhone 6 to the iPhone 14 Pro Max, as listed in Apple's own iOS files. The 6s
+/// and the first SE were made with two chips, and each has its own part there.
 const MODELS: &[(u64, u64, &str)] = &[
+    (0x7000, 0x06, "iPhone7,2"),
+    (0x7000, 0x04, "iPhone7,1"),
+    (0x8000, 0x02, "iPhone8,4"),
+    (0x8003, 0x02, "iPhone8,4"),
+    (0x8010, 0x08, "iPhone9,1"),
+    (0x8010, 0x0C, "iPhone9,3"),
+    (0x8010, 0x0A, "iPhone9,2"),
+    (0x8010, 0x0E, "iPhone9,4"),
+    (0x8120, 0x0C, "iPhone15,2"),
+    (0x8120, 0x0E, "iPhone15,3"),
     (0x8000, 0x04, "iPhone8,1"),
     (0x8003, 0x04, "iPhone8,1"),
     (0x8000, 0x06, "iPhone8,2"),
@@ -115,9 +124,22 @@ fn model_of(chip: u64, board: u64) -> Option<&'static str> {
     MODELS.iter().find(|m| (m.0, m.1) == (chip, board)).map(|m| m.2)
 }
 
-/// The iPhone 6s has a Home button that is a real button, so it restarts another way
-fn has_home_button(chip: u64) -> bool {
-    matches!(chip, 0x8000 | 0x8003)
+/// Models that were really flashed with SB-Reader. The page says so for the others.
+const TRIED: &[&str] = &["iPhone10,1", "iPhone10,4"];
+
+/// Models whose data is not risked before an erase has been tried on a real one
+fn erase_only(model: &str) -> bool {
+    model.starts_with("iPhone7,") || model.starts_with("iPhone9,") || matches!(model, "iPhone8,4" | "iPhone15,2" | "iPhone15,3")
+}
+
+/// The buttons that restart a phone from DFU mode
+fn restart_buttons(chip: u64) -> &'static str {
+    match chip {
+        // A Home button that is a real button
+        0x7000 | 0x8000 | 0x8003 => "hold the Home button and the side (or top) button together until the Apple logo shows",
+        0x8010 => "hold volume down and the side button together until the Apple logo shows",
+        _ => "press volume up, press volume down, then hold the side button until the Apple logo shows",
+    }
 }
 
 // ---------------------------------------------------------------- what is plugged in
@@ -179,6 +201,7 @@ impl Target {
             "ios": self.ios,
             "battery": self.battery,
             "find_my": self.find_my,
+            "tried": TRIED.contains(&self.model.as_str()),
             "update_block": self.problem(Choice::Update),
             "erase_block": self.problem(Choice::Erase),
         })
@@ -187,7 +210,10 @@ impl Target {
     /// Why this phone cannot be restored now, if there is a reason.
     pub fn problem(&self, choice: Choice) -> Option<String> {
         if model_of(self.chip, self.board) != Some(self.model.as_str()) {
-            return Some("SB-Reader can restore the iPhone 6s and 6s Plus, and the iPhone 8 to the iPhone 14 and 14 Plus, for now.".into());
+            return Some("SB-Reader can restore the iPhone 6 to the iPhone 14 Pro Max for now.".into());
+        }
+        if choice == Choice::Update && erase_only(&self.model) {
+            return Some("Keep data is not ready for this model yet.".into());
         }
         if choice == Choice::Update && self.mode != Mode::Normal {
             return Some(
@@ -1392,8 +1418,7 @@ pub fn exit_recovery(id: &str) -> Result<(), String> {
         return Err("A restore is running.".into());
     }
     match recovery_usb::list().iter().find(|p| format!("{:016X}", p.ecid) == id) {
-        Some(phone) if phone.dfu && has_home_button(phone.chip) => Err("The iPhone is in DFU mode. Restart it with its buttons: hold the Home button and the side button together until the Apple logo shows.".into()),
-        Some(phone) if phone.dfu => Err("The iPhone is in DFU mode. Restart it with its buttons: press volume up, press volume down, then hold the side button until the Apple logo shows.".into()),
+        Some(phone) if phone.dfu => Err(format!("The iPhone is in DFU mode. Restart it with its buttons: {}.", restart_buttons(phone.chip))),
         Some(phone) => tokio::runtime::Builder::new_current_thread()
             .enable_all()
             .build()

@@ -61,8 +61,9 @@ fn an_iphone_6s_works_with_either_of_its_chips() {
         assert_eq!(model_of(chip, 0x04), Some("iPhone8,1"));
         assert_eq!(model_of(chip, 0x06), Some("iPhone8,2"));
     }
-    // The first iPhone SE has the same chips on another board
-    assert!(allowed(&Target { model: "iPhone8,4".into(), board: 0x02, ..six(0x8003) }, ID, Choice::Erase, true).is_err());
+    // The first iPhone SE has the same chips on another board, and is not taken for a 6s
+    assert!(allowed(&Target { model: "iPhone8,4".into(), board: 0x02, ..six(0x8003) }, ID, Choice::Erase, true).is_ok());
+    assert!(allowed(&Target { board: 0x02, ..six(0x8003) }, ID, Choice::Erase, true).is_err());
 
     // Both chips are in one iOS file, and each phone gets the part for its own
     let made_for = |chip: &str| {
@@ -165,6 +166,24 @@ fn stop_always_wins_before_the_erase() {
     // Not pressed
     STOP_DOWNLOAD.store(false, Ordering::SeqCst);
     assert!(last_chance_to_stop(|| ()).is_ok());
+}
+
+#[test]
+fn every_iphone_from_the_6_can_be_erased_but_new_ones_keep_no_data_yet() {
+    for (chip, board, model) in MODELS {
+        assert_ne!(apple::marketing_name(model), *model, "{model} has no name");
+        let t = Target { model: model.to_string(), chip: *chip, board: *board, ..phone() };
+        assert_eq!(t.problem(Choice::Erase), None, "{model}");
+        assert_eq!(t.problem(Choice::Update).is_some(), erase_only(model), "{model}");
+    }
+    for model in ["iPhone7,1", "iPhone7,2", "iPhone8,4", "iPhone9,1", "iPhone9,2", "iPhone9,3", "iPhone9,4", "iPhone15,2", "iPhone15,3"] {
+        assert!(MODELS.iter().any(|m| m.2 == model) && erase_only(model), "{model}");
+    }
+    let mut kinds: Vec<_> = MODELS.iter().map(|m| (m.0, m.1)).collect();
+    kinds.sort();
+    kinds.dedup();
+    assert_eq!(kinds.len(), MODELS.len());
+    assert_eq!(phone().payload()["tried"], TRIED.contains(&phone().model.as_str()));
 }
 
 #[test]

@@ -815,6 +815,36 @@ fn has_usb_c(product_type: &str) -> bool {
     }
 }
 
+/// Restarts Apple's Windows service, which sometimes stops seeing iPhones. Windows
+/// asks for permission first. Nothing on a phone is changed.
+#[cfg(windows)]
+pub fn restart_service() -> Result<String, String> {
+    use std::os::windows::process::CommandExt;
+    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+    let root = std::env::var("SystemRoot").unwrap_or_else(|_| r"C:\Windows".into());
+    let done = std::process::Command::new(format!(r"{root}\System32\WindowsPowerShell\v1.0\powershell.exe"))
+        .args(["-NoProfile", "-NonInteractive", "-Command", include_str!("../windows/restart-apple-service.ps1")])
+        .creation_flags(CREATE_NO_WINDOW)
+        .status()
+        .map_err(|e| format!("Windows PowerShell could not be started. ({e})"))?;
+    service_result(done.code())
+}
+
+#[cfg(not(windows))]
+pub fn restart_service() -> Result<String, String> {
+    service_result(Some(3))
+}
+
+/// The exit codes of restart-apple-service.ps1
+fn service_result(code: Option<i32>) -> Result<String, String> {
+    match code {
+        Some(0) => Ok("Apple's service is running again. If the iPhone does not show up, unplug it and plug it back in.".into()),
+        Some(3) => Err("Apple's software is not installed on this PC. Install Apple Devices from the Microsoft Store, or iTunes, and open it once.".into()),
+        Some(5) => Err("Nothing was restarted, because Windows did not get permission. Press the button again and choose Yes.".into()),
+        _ => Err("Apple's service did not start again. Restart the PC, or install Apple Devices or iTunes again.".into()),
+    }
+}
+
 /// Unknown (newer) models keep Apple's code, for example "iPhone99,1".
 pub fn marketing_name(product_type: &str) -> String {
     let name = match product_type {
