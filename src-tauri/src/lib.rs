@@ -7,6 +7,7 @@ mod pdf;
 mod recovery_usb;
 mod report;
 mod restore;
+mod samsung;
 mod settings;
 mod updater;
 
@@ -2046,7 +2047,7 @@ fn check_for_updates(app: AppHandle, state: State<'_, AppState>, repo_override: 
 #[tauri::command]
 fn install_update(app: AppHandle, state: State<'_, AppState>) {
     let Some(updating) = restore::AppUpdate::begin() else {
-        emit_ui(&app, "onUpdateInstall", vec![json!({ "ok": false, "error": "An iPhone is being restored, or an update is already running. Try again after that." })]);
+        emit_ui(&app, "onUpdateInstall", vec![json!({ "ok": false, "error": "A phone is being flashed, or an update is already running. Try again after that." })]);
         return;
     };
     let info_opt = state.inner.lock().unwrap().latest_update.clone();
@@ -2169,6 +2170,28 @@ async fn restart_apple_service() -> Value {
 }
 
 #[tauri::command]
+async fn samsung_check() -> Value {
+    off_thread(samsung::check).await
+}
+
+#[tauri::command]
+async fn samsung_latest(id: String) -> Value {
+    off_thread(move || samsung::latest(&id)).await
+}
+
+/// Installs the newest version and keeps the data. Without an id it finishes the
+/// flash that was cut off.
+#[tauri::command]
+async fn samsung_flash(app: AppHandle, id: String) -> Value {
+    off_thread(move || {
+        let say = |v| emit_ui(&app, "restoreStep", vec![restore::about("samsung", v)]);
+        if id.is_empty() { samsung::finish(&say)? } else { samsung::flash(&id, &say)? }
+        Ok(Value::Null)
+    })
+    .await
+}
+
+#[tauri::command]
 async fn restore_mode() -> Value {
     off_thread(|| Ok(restore::plugged())).await
 }
@@ -2178,6 +2201,10 @@ pub fn run() {
     // The second copy of the app, without a window, that restores an iPhone
     if std::env::args().nth(1).as_deref() == Some(restore::WORKER_ARG) {
         restore::worker();
+        return;
+    }
+    if std::env::args().nth(1).as_deref() == Some(samsung::WORKER_ARG) {
+        samsung::worker();
         return;
     }
     let app_state = AppState::new();
@@ -2253,6 +2280,9 @@ pub fn run() {
             restore_start,
             restore_exit,
             restore_mode,
+            samsung_check,
+            samsung_latest,
+            samsung_flash,
             restart_apple_service,
         ])
         .run(tauri::generate_context!())

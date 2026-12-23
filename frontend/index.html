@@ -1612,7 +1612,7 @@
       <button class="nav-tab" data-tab="live">Live</button>
       <button class="nav-tab" data-tab="performance">Performance</button>
       <button class="nav-tab" data-tab="wireless">Wireless ADB</button>
-      <button class="nav-tab" data-tab="restore">iPhone Restore</button>
+      <button class="nav-tab" data-tab="restore">Flash</button>
       <button class="nav-tab" data-tab="log">Log</button>
       <button class="nav-tab" data-tab="guide">Guide</button>
       <button class="nav-tab" data-tab="settings">Settings</button>
@@ -1903,7 +1903,7 @@
     <!-- IPHONE RESTORE TAB -->
     <section id="page-restore" class="page">
       <div class="page-head">
-        <div class="page-title">iPhone Restore</div>
+        <div class="page-title">Flash</div>
         <span class="btn-group">
           <button id="rsDeadBtn" class="btn" style="display:none" onclick="rsDead()">iPhone does not start?</button>
           <button id="rsAppleBtn" class="btn" title="For when Windows stops seeing iPhones. Nothing on the iPhone is changed." onclick="appleReset()">Reset Apple services</button>
@@ -1930,13 +1930,18 @@
           </div>
           <div class="bar-track rs-run-bar r-track"><div class="bar-fill bat-ok r-bar"></div></div>
           <ol class="rs-stages r-stages">
-            <li><span class="g-num">1</span>Get and check iOS</li>
-            <li><span class="g-num">2</span>Prepare the iPhone</li>
-            <li><span class="g-num">3</span>Install iOS</li>
+            <li><span class="g-num">1</span>Get and check the files</li>
+            <li><span class="g-num">2</span>Prepare the phone</li>
+            <li><span class="g-num">3</span>Install</li>
           </ol>
           <div class="rs-end r-end"></div>
         </div>
       </template>
+      <div id="smCard" class="card" style="display:none">
+        <div id="smPhones"></div>
+        <div class="rs-note">Installs the newest version from Samsung. Photos, apps and settings stay. Make a backup first: if it goes wrong halfway, an erase can be the only repair.</div>
+        <div id="smNote" class="rs-note" role="status"></div>
+      </div>
       <div id="rsEmpty" class="card rs-empty">
         <div id="rsEmptyPic"></div>
         <div id="rsEmptyTitle" class="rs-now">Looking for an iPhone...</div>
@@ -2778,6 +2783,8 @@
     restore_latest: (a) => ({ id: a[0] || "" }),
     restore_download: (a) => ({ id: a[0] || "" }),
     restore_exit: (a) => ({ id: a[0] || "" }),
+    samsung_latest: (a) => ({ id: a[0] || "" }),
+    samsung_flash: (a) => ({ id: a[0] || "" }),
     restore_start: (a) => ({ ids: a[0] || [], choice: a[1] || "", confirmed: a[2] === true }),
     check_for_updates: (a) => ({ repoOverride: a[0] !== undefined ? a[0] : null }),
   };
@@ -3009,6 +3016,7 @@
 
   // Enough to tell this phone from the others
   function rsWho(p) {
+    if (p.samsung) return `${p.name}, ${p.model}`;
     const id = p.imei ? `IMEI ${p.imei}` : p.serial_end ? `serial number ending in ${p.serial_end}` : p.id ? `chip number ending in ${p.id.slice(-4)}` : "";
     return (p.name || "Unknown iPhone") + (id ? ", " + id : "");
   }
@@ -3109,7 +3117,8 @@
     rsDfuGuess();
     rsShow("rsPhoneCard", any && !rsBusy);
     rsShow("rsFlashCard", !rsBusy && rsPhones.some(p => !p.error));
-    rsShow("rsEmpty", !any && !rsBusy);
+    rsShow("rsEmpty", !any && !rsBusy && !smPhones.length && !smOpen);
+    smDraw();
     rsShow("rsDeadBtn", !rsBusy && rsMode !== "busy");
     if (title) {
       rsEl("rsEmptyTitle").textContent = title;
@@ -3156,7 +3165,7 @@
       if (!res.ok) rsMode === "busy" ? rsDraw("A flash is running", "Do not unplug the iPhone, and leave the PC on. The phone shows up here again when it is done.") : rsDraw("Not ready yet", res.error);
       else if (restarting) rsDraw("The iPhone is restarting", RS_LEFT);
       else if (Object.values(rsRuns).some(r => r.away)) rsDraw("Waiting for the iPhone to come back");
-      else rsDraw("Plug in an iPhone", "Use a cable that also carries data, and plug it into the PC itself. Unlock the iPhone and tap Trust if it asks. You can plug in more than one.");
+      else rsDraw("Plug in a phone", "An iPhone or a Samsung Galaxy, with a cable that also carries data, straight into the PC. Unlock it. Tap Trust on an iPhone, or allow USB debugging on a Galaxy.");
       return;
     }
     if (restarting) rsNote("rsPhoneNote", "The iPhone is restarting. " + RS_LEFT, "ok");
@@ -3266,7 +3275,7 @@
     if (run.last.download) {
       if (secs >= 10) text = `No data for ${secs} seconds. Check the internet connection. The download goes on by itself.`;
     }
-    else if (run.last.stage !== "untouched" && mins >= 10) text = `Nothing new for ${mins} minutes, which is longer than usual. Keep the iPhone plugged in. It is given up after 30 minutes of silence.`;
+    else if (run.last.stage !== "untouched" && mins >= 10) text = `Nothing new for ${mins} minutes, which is longer than usual. Keep the phone plugged in. It is given up after 30 minutes of silence.`;
     else if (run.last.stage !== "untouched" && mins >= 1) text = `Nothing new for ${mins} min. Some steps are this quiet, so keep waiting.`;
     if (!text) return;
     run.part("detail").textContent = text;
@@ -3299,12 +3308,71 @@
     if (!v.end) return;
     clearInterval(run.clock);
     run.ended = true;
-    run.broken = v.end === "failed" && v.stage !== "untouched" && !v.recovered;
+    const iphone = v.id !== "samsung";
+    run.broken = iphone && v.end === "failed" && v.stage !== "untouched" && !v.recovered;
     // Until it is seen again, the phone is on its way back
-    run.away = v.end === "done" || (v.end === "failed" && v.stage !== "untouched");
+    run.away = iphone && (v.end === "done" || (v.end === "failed" && v.stage !== "untouched"));
     part("close").style.display = "";
-    part("end").textContent = v.end === "done" ? "This iPhone starts by itself now. That can take a few minutes. Unplug it only when it shows the lock screen or Hello."
+    part("end").textContent = v.end === "done" ? `The phone starts by itself now. That can take a few minutes. Unplug it only when it shows the lock screen${iphone ? " or Hello" : ""}.`
       : v.end === "saved" ? "" : `${v.text} ${v.next || ""}`;
+  }
+
+  // Samsung phones on the same page. smOpen is a flash that was cut off.
+  let smPhones = [], smNewest = {}, smOpen = null, smLooking = false, smLooked = 0;
+
+  function smDraw() {
+    rsShow("smCard", !rsBusy && (smPhones.length > 0 || !!smOpen));
+    const open = smOpen ? `<div class="rs-phone">${phonePic("Galaxy")}<div class="rs-id"><div class="rs-name">${escHtml(smOpen.name)}<span class="val-pill warn">Not finished</span></div><div class="rs-ios">The last flash was cut off. Plug in the same phone to finish it.</div></div><button class="btn btn-primary rs-start" onclick="smFlash(-1)">Finish flash</button></div>` : "";
+    rsEl("smPhones").innerHTML = open + smPhones.map((p, n) => {
+      const r = smNewest[p.id], now = `Android ${escHtml(p.android)}, ${escHtml(p.version)}`;
+      const line = p.block ? escHtml(p.block)
+        : !r ? now + ". Asking Samsung for the newest version..."
+        : r.error ? `${now}. ${escHtml(r.error)}`
+        : r.same ? `<b>${now}</b>, already the newest. A flash installs it again.`
+        : `${now} &rarr; <b>${escHtml(r.version)}</b>`;
+      const facts = [["Model", p.model], ["Region", p.region], p.battery !== null && ["Battery", p.battery + "%"]].filter(Boolean)
+        .map(([k, v]) => `<div><div class="rs-k">${k}</div><div class="rs-v">${escHtml(v)}</div></div>`).join("");
+      const ready = !p.block && r && !r.error && !smOpen;
+      return `<div class="rs-phone">${phonePic("Galaxy")}<div class="rs-id"><div class="rs-name">${escHtml(p.name)}</div><div class="rs-ios">${line}</div></div>`
+        + `<div class="rs-facts">${facts}</div><button class="btn btn-primary rs-start"${ready ? "" : " disabled"} onclick="smFlash(${n})">Start Flash</button></div>`;
+    }).join("");
+  }
+
+  async function smWatch() {
+    if (activeTab !== "restore" || rsBusy || smLooking || Date.now() - smLooked < 5000) return;
+    smLooking = true;
+    const res = await rsCall("samsung_check");
+    if (res.ok && !rsBusy) {
+      smPhones = res.data.phones;
+      smOpen = res.data.unfinished;
+      Object.keys(smNewest).filter(id => !smPhones.some(p => p.id === id)).forEach(id => delete smNewest[id]);
+      rsShow("rsEmpty", !rsPhones.length && !rsBusy && !smPhones.length && !smOpen);
+      smDraw();
+      await Promise.all(smPhones.filter(p => !p.block && !smNewest[p.id]).map(async p => {
+        const got = await rsCall("samsung_latest", p.id);
+        smNewest[p.id] = got.ok ? got.data : { error: got.error };
+      }));
+      smDraw();
+    }
+    smLooked = Date.now();
+    smLooking = false;
+  }
+  setInterval(smWatch, 1000);
+
+  async function smFlash(n) {
+    const p = n < 0 ? smOpen : smPhones[n];
+    if (rsBusy || rsLoading || !p) return;
+    rsBegin([{ id: "samsung", samsung: true, name: p.name, model: p.model }], "Do not unplug the phone, and leave the PC on. It restarts and shows a Downloading screen.", true);
+    const res = await rsCall("samsung_flash", n < 0 ? "" : p.id);
+    if (!res.ok || !rsRuns.samsung.ended) rsStep({ id: "samsung", end: "failed", stage: "untouched", text: res.error || "The flash stopped unexpectedly.", next: res.ok ? "" : "Nothing on the phone was changed." });
+    rsEl("rsWarn").textContent = "";
+    rsBusy = false;
+    rsKey = null;
+    smPhones = [];
+    smNewest = {};
+    smOpen = null;
+    smLooked = 0;
+    rsButtons();
   }
 
   const RS_LEFT = "If it comes back to the cable picture, it needs a restore.";

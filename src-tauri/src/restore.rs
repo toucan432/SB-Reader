@@ -315,7 +315,7 @@ pub fn shown(id: &str) -> Result<Target, String> {
 
 // ---------------------------------------------------------------- download
 
-fn home() -> Result<PathBuf, String> {
+pub fn home() -> Result<PathBuf, String> {
     dirs::data_local_dir()
         .map(|d| d.join("SB-Reader"))
         .ok_or_else(|| "The app's folder could not be found.".to_string())
@@ -345,6 +345,10 @@ static DOWNLOADING: AtomicBool = AtomicBool::new(false);
 
 pub fn stop_download() {
     STOP_DOWNLOAD.store(true, Ordering::SeqCst);
+}
+
+pub fn stopping() -> bool {
+    STOP_DOWNLOAD.load(Ordering::SeqCst)
 }
 
 /// The Download only button
@@ -418,15 +422,15 @@ fn fetch(target: &Target, say: Say) -> Result<(), String> {
 }
 
 /// Tries in a row without a single new byte
-const RETRIES: u32 = 12;
+pub const RETRIES: u32 = 12;
 
 /// Speed over the last ten seconds
 #[derive(Default)]
-struct Pace(std::collections::VecDeque<(Instant, u64)>);
+pub struct Pace(std::collections::VecDeque<(Instant, u64)>);
 
 impl Pace {
     /// Bytes per second, once there is enough to tell
-    fn speed(&mut self, now: Instant, done: u64) -> Option<u64> {
+    pub fn speed(&mut self, now: Instant, done: u64) -> Option<u64> {
         self.0.push_back((now, done));
         while self.0.len() > 2 && now - self.0[0].0 > Duration::from_secs(10) {
             self.0.pop_front();
@@ -437,7 +441,7 @@ impl Pace {
     }
 }
 
-fn download_detail(done: u64, total: u64, speed: Option<u64>) -> String {
+pub fn download_detail(done: u64, total: u64, speed: Option<u64>) -> String {
     let mut text = format!("{:.2} of {:.2} GB", done as f64 / 1e9, total as f64 / 1e9);
     if let Some(speed) = speed.filter(|s| *s > 0) {
         let left = match (total.saturating_sub(done) / speed).div_ceil(60) {
@@ -510,11 +514,29 @@ impl Drop for AppUpdate {
 /// before a restore too: closing the app then would drop the restore unnoticed.
 pub fn busy() -> Option<&'static str> {
     if running() {
-        Some("An iPhone is being restored. Do not unplug it, and keep SB-Reader open until it is done.")
+        Some("A phone is being flashed. Do not unplug it, and keep SB-Reader open until it is done.")
     } else if FLASHING.load(Ordering::SeqCst) {
-        Some("iOS is still being prepared, and the iPhone was not changed yet. Press Stop first if you do not want to go on.")
+        Some("A flash is still being prepared, and the phone was not changed yet. Press Stop first if you do not want to go on.")
     } else {
         None
+    }
+}
+
+/// Held from the press on Start Flash until it is over. Only one at a time, and
+/// not while SB-Reader updates itself.
+pub struct Preparing(#[allow(dead_code)] Clear);
+
+impl Preparing {
+    pub fn begin() -> Result<Preparing, String> {
+        if running() || FLASHING.swap(true, Ordering::SeqCst) {
+            return Err("A flash is already running.".into());
+        }
+        let held = Preparing(Clear(&FLASHING));
+        if UPDATING.load(Ordering::SeqCst) {
+            return Err("SB-Reader is being updated. Start the flash after that.".into());
+        }
+        STOP_DOWNLOAD.store(false, Ordering::Relaxed);
+        Ok(held)
     }
 }
 
@@ -530,17 +552,7 @@ impl Drop for Clear {
 /// choice are checked before the download and again after it. If anything is wrong
 /// with one of them, none is started. Every message says which phone it is about.
 pub fn flash(ids: &[String], choice: Choice, confirmed: bool, say: Say) -> Result<(), String> {
-    if running() {
-        return Err("A restore is already running.".into());
-    }
-    if FLASHING.swap(true, Ordering::SeqCst) {
-        return Err("A restore is already running.".into());
-    }
-    let _clear = Clear(&FLASHING);
-    if UPDATING.load(Ordering::SeqCst) {
-        return Err("SB-Reader is being updated. Start the flash after that.".into());
-    }
-    STOP_DOWNLOAD.store(false, Ordering::Relaxed);
+    let _busy = Preparing::begin()?;
     let phones = pick(&found_now(), ids, choice, confirmed)?;
     let mut models: Vec<&str> = Vec::new();
     for phone in &phones {
@@ -625,7 +637,7 @@ fn start(ids: &[String], choice: Choice, confirmed: bool, say: Say) -> Result<()
 /// Nothing on a phone has changed yet, and after this Stop cannot help any more.
 /// So the button goes away first, and a press that was already on its way still
 /// counts: the window needs a moment to hide the button.
-fn last_chance_to_stop(hide_button: impl Fn()) -> Result<(), String> {
+pub fn last_chance_to_stop(hide_button: impl Fn()) -> Result<(), String> {
     hide_button();
     let until = Instant::now() + Duration::from_millis(1500);
     while Instant::now() < until && !STOP_DOWNLOAD.load(Ordering::SeqCst) {
@@ -660,11 +672,24 @@ fn prepare(target: Target, choice: Choice) -> Result<Job, String> {
     })
 }
 
-/// Runs one worker to its end. An error means it was never started.
 fn work(job: &Job, say: Say) -> Result<(), String> {
     let line = serde_json::to_string(job).map_err(|e| e.to_string())?;
+    pass_on(WORKER_ARG, &line, &|stage| stage.next(job.choice), say)
+}
+
+/// The same for a phone that is not an iPhone
+pub fn run_worker(kind: &str, line: &str, next: &dyn Fn(Stage) -> &'static str, say: Say) -> Result<(), String> {
+    if running() || RUNNING.swap(true, Ordering::SeqCst) {
+        return Err("A flash is already running.".into());
+    }
+    let _clear = Clear(&RUNNING);
+    pass_on(kind, line, next, say)
+}
+
+/// Runs one worker to its end. An error means it was never started.
+fn pass_on(kind: &str, line: &str, next: &dyn Fn(Stage) -> &'static str, say: Say) -> Result<(), String> {
     let mut worker = Command::new(std::env::current_exe().map_err(|e| e.to_string())?);
-    worker.arg(WORKER_ARG).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null());
+    worker.arg(kind).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null());
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;
@@ -690,7 +715,7 @@ fn work(job: &Job, say: Say) -> Result<(), String> {
     }
     let _ = worker.wait();
     if !ended {
-        say(json!({ "end": "failed", "stage": stage, "text": "The restore stopped unexpectedly.", "next": stage.next(job.choice) }));
+        say(json!({ "end": "failed", "stage": stage, "text": "The flash stopped unexpectedly.", "next": next(stage) }));
     }
     Ok(())
 }
@@ -712,7 +737,7 @@ fn allowed(target: &Target, shown_id: &str, choice: Choice, confirmed: bool) -> 
 
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
-enum Stage {
+pub enum Stage {
     Untouched,
     Recovery,
     Installing,
@@ -730,7 +755,7 @@ impl Stage {
     }
 }
 
-type Say<'a> = &'a (dyn Fn(Value) + Sync);
+pub type Say<'a> = &'a (dyn Fn(Value) + Sync);
 
 fn step(say: Say, stage: Stage, text: &str, percent: Option<u64>) {
     say(json!({ "stage": stage, "text": text, "percent": percent }));
@@ -775,7 +800,7 @@ pub fn worker() {
 
 /// Says that a restore is going on, and that this phone is taken. None if another
 /// worker already has the phone. Ends with the process, however it ends.
-fn hold(folder: &Path, ecid: u64) -> Option<[std::fs::File; 2]> {
+pub fn hold(folder: &Path, ecid: u64) -> Option<[std::fs::File; 2]> {
     use std::hash::{DefaultHasher, Hash, Hasher};
     std::fs::create_dir_all(folder).ok()?;
     let mut name = DefaultHasher::new();
@@ -807,7 +832,7 @@ async fn take_turn(path: PathBuf, say: Say<'_>) -> Result<Turn, String> {
 }
 
 #[cfg(windows)]
-fn stay_awake() {
+pub fn stay_awake() {
     #[link(name = "kernel32")]
     extern "system" {
         fn SetThreadExecutionState(flags: u32) -> u32;
@@ -817,7 +842,7 @@ fn stay_awake() {
 }
 
 #[cfg(not(windows))]
-fn stay_awake() {}
+pub fn stay_awake() {}
 
 /// How the worker reaches the phone. Tests put a stand-in here.
 trait Reach: Sync {

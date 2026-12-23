@@ -34,6 +34,9 @@ idevice = { version = "0.1.68", default-features = false, features = ["ring", "u
 # Lists iPhones in recovery mode, which are not on that service (recovery_usb.rs)
 nusb = "0.2"
 plist = "1"
+# Samsung firmware from Samsung's own server, and flashing it (samsung.rs)
+samloader-fus = "=3.0.0"
+samloader-odin = { version = "=3.0.0", default-features = false, features = ["serialport"] }
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
 tokio = { version = "1", features = ["fs", "io-util", "macros", "net", "rt-multi-thread", "time"] }
 

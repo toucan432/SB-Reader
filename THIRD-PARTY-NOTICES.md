@@ -27,3 +27,11 @@ data.
 Only when you use iPhone Restore, SB-Reader contacts Apple: it looks up and downloads the
 newest iOS from Apple's servers, and sends Apple the chip details and chip number (ECID)
 of the iPhone, because Apple has to allow every restore.
+
+## samloader-rs
+
+Samsung firmware is downloaded and installed with the open source Rust libraries `samloader-fus`,
+`samloader-odin` and `samloader-pit` by John Wu, under the Apache License 2.0:
+https://github.com/topjohnwu/samloader-rs
+
+The flashing part is based on Heimdall, under the MIT licence: https://git.sr.ht/~grimler/Heimdall
