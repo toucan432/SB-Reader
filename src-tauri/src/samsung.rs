@@ -485,10 +485,38 @@ pub fn worker() {
     }
 }
 
+/// Looks through the names in a tar for a .pit file. The flasher would write it on its
+/// own, and a new partition table can cost the data. Only the CSC that erases has one.
+fn has_partition_table(mut tar: impl std::io::Read + std::io::Seek) -> std::io::Result<bool> {
+    let mut head = [0u8; 512];
+    loop {
+        match tar.read_exact(&mut head) {
+            Err(e) if e.kind() == std::io::ErrorKind::UnexpectedEof => return Ok(false),
+            other => other?,
+        }
+        if head[0] == 0 {
+            return Ok(false);
+        }
+        let name = head[..100].split(|b| *b == 0).next().unwrap_or(&[]).to_ascii_lowercase();
+        if name.ends_with(b".pit") {
+            return Ok(true);
+        }
+        let size = &head[124..136];
+        let size = if size[0] & 0x80 != 0 {
+            size[4..].iter().fold(0u64, |n, b| n << 8 | u64::from(*b)) // over 8 GB
+        } else {
+            size.iter().filter(|b| (b'0'..=b'7').contains(b)).fold(0u64, |n, b| n << 3 | u64::from(b - b'0'))
+        };
+        let skip = i64::try_from(size.div_ceil(512) * 512).map_err(std::io::Error::other)?;
+        tar.seek(std::io::SeekFrom::Current(skip))?;
+    }
+}
+
 async fn install(job: &Job, stage: &mut Stage) -> Result<(), String> {
-    let mut packages = Vec::new();
+    let (mut packages, mut repartitions) = (Vec::new(), false);
     for path in parts(&job.dir, &job.model)? {
         let name = path.file_name().unwrap_or_default().to_string_lossy().to_string();
+        repartitions |= has_partition_table(File::open(&path).map_err(|e| disk(&e))?).map_err(|e| disk(&e))?;
         let file = File::open(&path).map_err(|e| disk(&e))?;
         packages.push((name, AllowStdIo::new(BufReader::with_capacity(4 << 20, file))));
     }
@@ -498,7 +526,7 @@ async fn install(job: &Job, stage: &mut Stage) -> Result<(), String> {
         .prepare()
         .await
         .map_err(|e| format!("The firmware cannot be used. ({e})"))?;
-    if ready.flashes_userdata() || ready.erases_userdata() {
+    if ready.flashes_userdata() || ready.erases_userdata() || repartitions {
         return Err("This firmware would erase the phone, so it was not used.".into());
     }
     if !job.again {
@@ -585,6 +613,25 @@ impl FlashProgress for Meter {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_partition_table_is_found() {
+        let tar = |names: &[&str]| {
+            let mut all = Vec::new();
+            for n in names {
+                let mut head = [0u8; 512];
+                head[..n.len()].copy_from_slice(n.as_bytes());
+                head[124..135].copy_from_slice(b"00000001001"); // 513, so two blocks
+                all.extend(head);
+                all.extend([1u8; 1024]);
+            }
+            all.extend([0u8; 1024]);
+            std::io::Cursor::new(all)
+        };
+        assert!(!has_partition_table(tar(&["cache.img.lz4", "prism.img.lz4"])).unwrap());
+        assert!(has_partition_table(tar(&["cache.img.lz4", "R9Q_CAN.PIT", "x"])).unwrap());
+        assert!(!has_partition_table(tar(&[])).unwrap());
+    }
 
     #[test]
     fn versions_never_go_back() {

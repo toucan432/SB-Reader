@@ -497,7 +497,7 @@ fn build_overview_payload(phone_name: &str, t: &Telemetry, temp_unit: &str) -> V
         (_, _, Some(cc), Some(lvl)) if lvl >= 5 => {
             let est_full = (cc as f64 / (lvl as f64 / 100.0)).round() as i64;
             (
-                format!("{} mAh ({}%)", cc, lvl),
+                format!("{} mAh at {}% charge", cc, lvl),
                 format!("{} / {} mAh", cc, est_full),
             )
         }
@@ -2066,7 +2066,8 @@ fn install_update(app: AppHandle, state: State<'_, AppState>) {
         emit_ui(&app, "onUpdateInstall", vec![json!({ "ok": false, "error": "Check for updates first." })]);
         return;
     };
-    if info.download_url.is_empty() {
+    // Without a checksum the file cannot be checked, so the user gets the page instead
+    if info.download_url.is_empty() || info.sha256.is_empty() {
         if !info.release_url.is_empty() {
             let _ = open::that(&info.release_url);
             emit_ui(&app, "onUpdateInstall", vec![json!({ "ok": true, "opened_browser": true })]);

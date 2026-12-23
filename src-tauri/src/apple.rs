@@ -670,7 +670,13 @@ impl Trusted {
             }
             Ok::<_, Fail>(conn)
         };
-        open.await.map_err(|e| e.message())
+        open.await.map_err(|e| match e {
+            // Seen on an iPhone that was just erased
+            Fail::Other(why) if why.contains("InvalidService") => {
+                "This iPhone does not allow this yet. If it shows the Hello screen, finish its setup first. Otherwise restart it and try again.".into()
+            }
+            other => other.message(),
+        })
     }
 }
 

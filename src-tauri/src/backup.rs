@@ -313,11 +313,23 @@ async fn text(phone: &mut Trusted, key: &str) -> String {
 }
 
 async fn take(job: &Job) -> Result<String, String> {
+    let dir = folder()?.join(&job.source);
+    let old = dir.with_file_name(format!("{}-old", job.source));
+    let done = make(job, &dir, &old).await;
+    if old.exists() {
+        // After a success this deletes the old one, otherwise the old one is back
+        let _ = bring_back(&dir, &old);
+    }
+    done
+}
+
+async fn make(job: &Job, dir: &Path, old: &Path) -> Result<String, String> {
     tell(json!({ "stage": Stage::Untouched, "text": "Starting the backup", "detail": "Unlock the iPhone. If it asks for its passcode, enter it there.", "can_stop": true }));
     let (mut phone, mut client) = open(job).await?;
     let root = folder()?;
-    let dir = root.join(&job.source);
-    std::fs::create_dir_all(&dir).map_err(|e| format!("The backup could not be saved on this PC. ({e})"))?;
+    let unsaved = |e: std::io::Error| format!("The backup could not be saved on this PC. ({e})");
+    set_aside(dir, old).map_err(unsaved)?;
+    std::fs::create_dir_all(dir).map_err(unsaved)?;
     let info = about(&mut phone, job).await;
     let disk = Disk::new("Backing up", Stage::Untouched, true);
     let end = tokio::select! {
@@ -340,12 +352,35 @@ async fn take(job: &Job) -> Result<String, String> {
         model: job.model.clone(),
         ios,
         date: chrono::Local::now().format("%Y-%m-%d %H:%M").to_string(),
-        size: size_of(&dir),
-        locked: is_locked(&dir)?,
+        size: size_of(dir),
+        locked: is_locked(dir)?,
     };
     std::fs::write(dir.join(NOTE), serde_json::to_vec(&made).map_err(|e| e.to_string())?).map_err(|e| e.to_string())?;
-    note(&dir).ok_or("The backup is not complete. Try again.")?;
+    note(dir).ok_or("The backup is not complete. Try again.")?;
     Ok("The backup is complete.".into())
+}
+
+/// Puts a complete backup aside while a new one is made, so stopping or failing
+/// halfway never costs the old one.
+fn set_aside(dir: &Path, old: &Path) -> std::io::Result<()> {
+    if old.exists() {
+        // From a time the PC went off halfway
+        bring_back(dir, old)?;
+    }
+    if note(dir).is_some() {
+        std::fs::rename(dir, old)?;
+    }
+    Ok(())
+}
+
+fn bring_back(dir: &Path, old: &Path) -> std::io::Result<()> {
+    if note(dir).is_some() || note(old).is_none() {
+        return remove(old); // the new one was finished after all
+    }
+    if dir.exists() {
+        remove(dir)?;
+    }
+    std::fs::rename(old, dir)
 }
 
 /// Said by the backup itself
@@ -629,6 +664,40 @@ mod tests {
         state("uploading");
         assert!(note(&dir).is_none(), "a newer one was cut off");
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn a_failed_backup_never_costs_the_old_one() {
+        let root = std::env::temp_dir().join(format!("sbr-backup-old-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let (dir, old) = (root.join("ID"), root.join("ID-old"));
+        let fill = |name: &str| {
+            std::fs::create_dir_all(&dir).unwrap();
+            let d: Dictionary = [("SnapshotState".to_string(), Plist::from("finished"))].into_iter().collect();
+            Plist::from(d).to_file_xml(dir.join("Status.plist")).unwrap();
+            std::fs::write(dir.join("Manifest.db"), "x").unwrap();
+            std::fs::write(dir.join("Manifest.plist"), "x").unwrap();
+            let n = Note { name: name.into(), model: "iPhone10,1".into(), ios: "16.7".into(), date: "x".into(), size: 1, locked: false };
+            std::fs::write(dir.join(NOTE), serde_json::to_vec(&n).unwrap()).unwrap();
+        };
+        let name = || note(&dir).map(|n| n.name);
+        fill("first");
+        // Fails halfway
+        set_aside(&dir, &old).unwrap();
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("Manifest.db"), "half").unwrap();
+        bring_back(&dir, &old).unwrap();
+        assert_eq!((name().as_deref(), old.exists()), (Some("first"), false));
+        // The PC goes off halfway, then the next one starts
+        set_aside(&dir, &old).unwrap();
+        std::fs::create_dir_all(&dir).unwrap();
+        set_aside(&dir, &old).unwrap();
+        assert!(note(&old).is_some() && !dir.exists());
+        // Works
+        fill("second");
+        bring_back(&dir, &old).unwrap();
+        assert_eq!((name().as_deref(), old.exists()), (Some("second"), false));
+        std::fs::remove_dir_all(&root).unwrap();
     }
 
     #[cfg(windows)]
