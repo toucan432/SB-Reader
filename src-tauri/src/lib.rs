@@ -1,5 +1,6 @@
 mod adb;
 mod apple;
+mod backup;
 mod firmware;
 mod models;
 mod parser;
@@ -2170,6 +2171,46 @@ async fn restart_apple_service() -> Value {
 }
 
 #[tauri::command]
+async fn backup_check() -> Value {
+    off_thread(backup::check).await
+}
+
+#[tauri::command]
+async fn backup_delete(id: String) -> Value {
+    off_thread(move || backup::delete(&id).map(|_| Value::Null)).await
+}
+
+#[tauri::command]
+async fn backup_folder() -> Value {
+    off_thread(|| backup::open_folder().map(|_| Value::Null)).await
+}
+
+#[tauri::command]
+fn backup_stop() {
+    backup::stop();
+}
+
+#[tauri::command]
+async fn backup_start(app: AppHandle, id: String) -> Value {
+    off_thread(move || backup::back_up(&id, &|v| emit_ui(&app, "backupStep", vec![v])).map(|_| Value::Null)).await
+}
+
+/// From a backup, or from another iPhone that is connected
+#[tauri::command]
+async fn backup_put(app: AppHandle, id: String, source: String, live: bool, password: Option<String>, confirmed: bool) -> Value {
+    off_thread(move || {
+        let say = |v| emit_ui(&app, "backupStep", vec![v]);
+        if live {
+            backup::transfer(&source, &id, password, confirmed, &say)?;
+        } else {
+            backup::put_back(&id, &source, password, confirmed, &say)?;
+        }
+        Ok(Value::Null)
+    })
+    .await
+}
+
+#[tauri::command]
 async fn samsung_check() -> Value {
     off_thread(samsung::check).await
 }
@@ -2201,6 +2242,10 @@ pub fn run() {
     // The second copy of the app, without a window, that restores an iPhone
     if std::env::args().nth(1).as_deref() == Some(restore::WORKER_ARG) {
         restore::worker();
+        return;
+    }
+    if std::env::args().nth(1).as_deref() == Some(backup::WORKER_ARG) {
+        backup::worker();
         return;
     }
     if std::env::args().nth(1).as_deref() == Some(samsung::WORKER_ARG) {
@@ -2280,6 +2325,12 @@ pub fn run() {
             restore_start,
             restore_exit,
             restore_mode,
+            backup_check,
+            backup_delete,
+            backup_folder,
+            backup_stop,
+            backup_start,
+            backup_put,
             samsung_check,
             samsung_latest,
             samsung_flash,

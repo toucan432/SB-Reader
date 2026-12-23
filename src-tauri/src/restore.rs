@@ -514,7 +514,7 @@ impl Drop for AppUpdate {
 /// before a restore too: closing the app then would drop the restore unnoticed.
 pub fn busy() -> Option<&'static str> {
     if running() {
-        Some("A phone is being flashed. Do not unplug it, and keep SB-Reader open until it is done.")
+        Some("A phone is being flashed or copied. Do not unplug it, and keep SB-Reader open until it is done.")
     } else if FLASHING.load(Ordering::SeqCst) {
         Some("A flash is still being prepared, and the phone was not changed yet. Press Stop first if you do not want to go on.")
     } else {
@@ -529,7 +529,7 @@ pub struct Preparing(#[allow(dead_code)] Clear);
 impl Preparing {
     pub fn begin() -> Result<Preparing, String> {
         if running() || FLASHING.swap(true, Ordering::SeqCst) {
-            return Err("A flash is already running.".into());
+            return Err("A flash or a backup is already running.".into());
         }
         let held = Preparing(Clear(&FLASHING));
         if UPDATING.load(Ordering::SeqCst) {

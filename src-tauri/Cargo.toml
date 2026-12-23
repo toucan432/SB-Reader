@@ -30,7 +30,7 @@ ureq = { version = "2", features = ["json"] }
 ring = "0.17" # checksum of a downloaded update; already used by rustls
 
 # iPhones over USB, through the Apple service already on the PC (apple.rs)
-idevice = { version = "0.1.68", default-features = false, features = ["ring", "usbmuxd", "diagnostics_relay", "pair", "tss", "restore_recovery", "preboard_service"] }
+idevice = { version = "0.1.68", default-features = false, features = ["ring", "usbmuxd", "diagnostics_relay", "pair", "tss", "restore_recovery", "preboard_service", "mobilebackup2", "afc", "installation_proxy"] }
 # Lists iPhones in recovery mode, which are not on that service (recovery_usb.rs)
 nusb = "0.2"
 plist = "1"
