@@ -36,7 +36,7 @@ use std::pin::Pin;
 use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 use tokio::io::{AsyncReadExt, AsyncSeekExt, BufReader};
 
 pub const WORKER_ARG: &str = "--restore-worker";
@@ -342,26 +342,86 @@ fn fetch(target: &Target, say: Say) -> Result<(), String> {
     }
     let checking = json!({ "stage": Stage::Untouched, "text": "Checking the iOS file", "can_stop": true });
     say(checking.clone());
-    let mut last = 0;
-    firmware::download(&release, &ios_folder()?, &STOP_DOWNLOAD, &mut |done, total| {
-        if done == total {
-            say(checking.clone());
-        } else if last == 0 || done.saturating_sub(last) >= total / 400 {
-            // A few updates per percent are plenty
-            last = done;
-            say(json!({
-                "stage": Stage::Untouched,
-                "text": format!("Downloading iOS {}, {:.1} of {:.1} GB", release.version, done as f64 / 1e9, total as f64 / 1e9),
-                "percent": done * 100 / total,
-                "can_stop": true,
-            }));
+    let folder = ios_folder()?;
+    let (mut pace, mut shown, mut most, mut tries) = (Pace::default(), None::<Instant>, 0, 0);
+    loop {
+        let result = firmware::download(&release, &folder, &STOP_DOWNLOAD, &mut |done, total| {
+            if done > most {
+                (most, tries) = (done, 0);
+            }
+            if done == total {
+                say(checking.clone());
+            } else if shown.is_none_or(|t| t.elapsed() >= Duration::from_millis(500)) {
+                shown = Some(Instant::now());
+                let speed = pace.speed(Instant::now(), done);
+                say(json!({
+                    "stage": Stage::Untouched,
+                    "text": format!("Downloading iOS {}", release.version),
+                    "detail": download_detail(done, total, speed),
+                    "percent": done * 100 / total,
+                    "can_stop": true,
+                    "download": true,
+                }));
+            }
+        });
+        match result {
+            Ok(_) => break,
+            // What has arrived is kept, so go on from there when the internet is back
+            Err(firmware::Fail::Offline(_)) if tries < RETRIES && !STOP_DOWNLOAD.load(Ordering::Relaxed) => {
+                tries += 1;
+                (pace, shown) = (Pace::default(), None);
+                say(json!({
+                    "stage": Stage::Untouched,
+                    "text": "The internet connection was lost",
+                    "detail": format!("Trying again, {tries} of {RETRIES}. Nothing that was downloaded is lost."),
+                    "can_stop": true,
+                }));
+                for _ in 0..25 {
+                    if !STOP_DOWNLOAD.load(Ordering::Relaxed) {
+                        std::thread::sleep(Duration::from_millis(200));
+                    }
+                }
+            }
+            Err(e) => return Err(e.to_string()),
         }
-    })
-    .map_err(|e| e.to_string())?;
+    }
     if STOP_DOWNLOAD.load(Ordering::Relaxed) {
         return Err(firmware::Fail::Cancelled.to_string());
     }
     Ok(())
+}
+
+/// Tries in a row without a single new byte
+const RETRIES: u32 = 12;
+
+/// Speed over the last ten seconds
+#[derive(Default)]
+struct Pace(std::collections::VecDeque<(Instant, u64)>);
+
+impl Pace {
+    /// Bytes per second, once there is enough to tell
+    fn speed(&mut self, now: Instant, done: u64) -> Option<u64> {
+        self.0.push_back((now, done));
+        while self.0.len() > 2 && now - self.0[0].0 > Duration::from_secs(10) {
+            self.0.pop_front();
+        }
+        let (since, before) = self.0[0];
+        let secs = (now - since).as_secs_f64();
+        (secs >= 2.0).then(|| (done.saturating_sub(before) as f64 / secs) as u64)
+    }
+}
+
+fn download_detail(done: u64, total: u64, speed: Option<u64>) -> String {
+    let mut text = format!("{:.2} of {:.2} GB", done as f64 / 1e9, total as f64 / 1e9);
+    if let Some(speed) = speed.filter(|s| *s > 0) {
+        let left = match (total.saturating_sub(done) / speed).div_ceil(60) {
+            0 | 1 => "less than a minute left".to_string(),
+            m if m < 60 => format!("about {m} minutes left"),
+            m => format!("about {} h {} min left", m / 60, m % 60),
+        };
+        text += &format!(", {:.1} MB/s, {left}", speed as f64 / 1e6);
+    }
+    text
 }
 
 // ---------------------------------------------------------------- starting the worker

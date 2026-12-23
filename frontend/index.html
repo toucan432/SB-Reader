@@ -779,6 +779,10 @@
   .rs-box:empty { display: none; }
   #rsBlock { margin: 0 0 10px; }
   .rs-now { font-size: 16px; font-weight: 700; color: var(--fg-title); }
+  .rs-detail { font-size: 12.5px; margin-top: 4px; font-variant-numeric: tabular-nums; }
+  .rs-detail:empty { display: none; }
+  .rs-detail.warn { color: var(--amber); }
+  body.mode-light .rs-detail.warn { color: #92400e; }
   .rs-pct { font-size: 20px; font-weight: 700; color: var(--fg-title); }
   .rs-run-bar { margin-top: 10px; }
   .rs-run-bar .bar-fill.wait { width: 30% !important; transition: none; animation: rs-wait 1.6s ease-in-out infinite alternate; }
@@ -1898,6 +1902,7 @@
             <div>
               <div class="rs-now r-step" role="status"></div>
               <div class="rs-who r-who"></div>
+              <div class="rs-detail r-detail"></div>
             </div>
             <span class="btn-group" style="gap:12px">
               <span class="bar-sub r-time"></span>
@@ -3165,9 +3170,10 @@
       const tick = () => {
         const s = Math.floor((Date.now() - began) / 1000);
         part("time").textContent = `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
+        rsQuiet(rsRuns[p.id]);
       };
       tick();
-      rsRuns[p.id] = { part, clock: setInterval(tick, 1000), ended: false, broken: false, away: false };
+      rsRuns[p.id] = { part, clock: setInterval(tick, 1000), ended: false, broken: false, away: false, heard: Date.now(), last: {} };
       rsEl("rsRuns").append(card);
       rsStep({ id: p.id, stage: "untouched", text: "Starting" });
     });
@@ -3223,10 +3229,29 @@
     rsButtons();
   }
 
+  // Says so when nothing has been heard for a while, so silence is not a riddle
+  function rsQuiet(run) {
+    if (!run || run.ended) return;
+    const secs = Math.floor((Date.now() - run.heard) / 1000), mins = Math.floor(secs / 60);
+    let text = "";
+    if (run.last.download) {
+      if (secs >= 10) text = `No data for ${secs} seconds. Check the internet connection. The download goes on by itself.`;
+    }
+    else if (run.last.stage !== "untouched" && mins >= 10) text = `Nothing new for ${mins} minutes, which is longer than usual. Keep the iPhone plugged in. It is given up after 30 minutes of silence.`;
+    else if (run.last.stage !== "untouched" && mins >= 1) text = `Nothing new for ${mins} min. Some steps are this quiet, so keep waiting.`;
+    if (!text) return;
+    run.part("detail").textContent = text;
+    run.part("detail").classList.toggle("warn", !!run.last.download || mins >= 10);
+  }
+
   function rsStep(v) {
     const run = rsRuns[v.id];
     if (!run || run.ended) return;
     const part = run.part;
+    run.heard = Date.now();
+    run.last = v;
+    part("detail").textContent = v.detail || "";
+    part("detail").classList.remove("warn");
     const known = typeof v.percent === "number", good = v.end === "done" || v.end === "saved";
     const titles = { done: v.text, saved: "iOS is downloaded and checked", stopped: "The download did not finish", failed: "The flash did not finish" };
     part("step").textContent = v.end ? titles[v.end] : v.text || "";

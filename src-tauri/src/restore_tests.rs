@@ -136,6 +136,19 @@ fn keep_data_never_guesses_and_never_starts_with_an_erase() {
 }
 
 #[test]
+fn a_download_shows_its_speed_and_the_time_left() {
+    let (start, mut pace) = (Instant::now(), Pace::default());
+    let at = |s| start + Duration::from_secs(s);
+    assert_eq!(pace.speed(at(0), 0), None);
+    assert_eq!(pace.speed(at(4), 40_000_000), Some(10_000_000));
+    // Only the last seconds count
+    assert_eq!(pace.speed(at(20), 40_000_000), Some(0));
+    assert_eq!(download_detail(3_000_000_000, 9_000_000_000, Some(20_000_000)), "3.00 of 9.00 GB, 20.0 MB/s, about 5 minutes left");
+    assert!(download_detail(0, 9_000_000_000, Some(1_000_000)).ends_with("about 2 h 30 min left"));
+    assert_eq!(download_detail(1, 9_000_000_000, Some(0)), "0.00 of 9.00 GB");
+}
+
+#[test]
 fn a_silent_phone_does_not_hold_up_the_others() {
     let silent = within(Duration::from_millis(50), std::future::pending::<Result<(), String>>(), same);
     let done = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap().block_on(silent);
