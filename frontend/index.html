@@ -3863,11 +3863,17 @@
   colorPanel.addEventListener("change", (e) => pickColor(e.target.value));
   // Arrow keys try colors one by one, a click or Enter takes one
   colorPanel.addEventListener("click", (e) => { if (e.detail && e.target.closest("label")) colorPanel.hidePopover(); });
-  colorPanel.addEventListener("keydown", (e) => { if (e.key === "Enter" && e.target.type === "radio") colorPanel.hidePopover(); });
+  colorPanel.addEventListener("keydown", (e) => {
+    if (e.key !== "Enter" || e.target.type !== "radio") return;
+    e.preventDefault(); // the button gets the focus back, and this Enter would open the panel again
+    colorPanel.hidePopover();
+  });
 
   function drawHero(d) {
     const box = document.getElementById("heroPic"), title = d.device_title;
     const real = !!title && title !== "-" && !/No Phone/i.test(title) && d.device_name !== undefined;
+    // A color picked in a panel left open must not go to the phone that comes next
+    if (heroPhone && heroPhone.tail !== d.tail) colorPanel.hidePopover();
     heroPhone = real ? d : null;
     if (real && d.tail && d.color) toldColors[d.tail] = d.color;
     const os = real && d.kv_os !== "-" ? d.kv_os : "", look = lookOf(d.tail, os, d.color), color = colorOfPhone(d.device_name, look.color), hex = color ? color.hex : "";

@@ -166,7 +166,8 @@ const PHONE_MODEL_COLORS = [
 ].map(([names, list]) => [new RegExp("(?:" + names + ")(?!\\d)", "i"), list.split(", ").map(c => { const [, name, hex, plain] = /^(.+) (#\w{6}) ?(.*)$/.exec(c); return { name, hex, plain: plain ? plain.split("/") : [] }; })]);
 
 // The colors of a phone, for the list to pick from. Empty when they are not known.
-const colorsOfPhone = (name) => (PHONE_MODEL_COLORS.find(row => row[0].test(name || "")) || [0, []])[1];
+// A "Tab S9" is not an S9.
+const colorsOfPhone = (name) => (!/\bTab\b/.test(name || "") && PHONE_MODEL_COLORS.find(row => row[0].test(name || "")) || [0, []])[1];
 // One color of a phone: by its own name ("Midnight") or by the plain one the phone reports ("Black").
 // A plain color this model was not sold in stays what it is, nothing is guessed.
 function colorOfPhone(name, color) {
