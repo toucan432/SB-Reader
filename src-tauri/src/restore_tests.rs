@@ -97,9 +97,16 @@ fn only_the_picked_phones_are_flashed_and_all_or_none() {
     assert!(try_with(&[&second, &phone()], Choice::Update, true).is_err());
     // One that may not be erased stops both
     assert!(try_with(&[&phone(), &third], Choice::Erase, true).unwrap_err().contains("Find My"));
+    // and with more phones the message says which one it is
+    let why = try_with(&[&phone(), &third], Choice::Erase, true).unwrap_err();
+    assert!(why.contains("ending in AL12: "), "{why}");
+    assert!(!try_with(&[&third], Choice::Erase, true).unwrap_err().contains("ending in"));
     assert!(try_with(&[], Choice::Erase, true).is_err());
     assert!(try_with(&[&second, &second], Choice::Erase, true).is_err());
-    assert!(try_with(&[&phone(), &second, &third], Choice::Erase, true).unwrap_err().contains("at a time"));
+    let many: Vec<Target> = (0..=MAX_PHONES as u64).map(|n| Target { ecid: ECID + 20 + n, ..phone() }).collect();
+    let ids: Vec<String> = many.iter().map(Target::id).collect();
+    assert_eq!(pick(&many, &ids[1..], Choice::Erase, true).unwrap(), many[1..]);
+    assert!(pick(&many, &ids, Choice::Erase, true).unwrap_err().contains("at a time"));
     let gone = Target { ecid: ECID + 9, ..phone() };
     assert!(try_with(&[&phone(), &gone], Choice::Erase, true).unwrap_err().contains("not connected"));
     // The same number twice cannot be told apart
@@ -602,7 +609,7 @@ fn a_second_phone_waits_for_its_turn_before_it_is_touched() {
     drop(other);
     let (result, stage, seen) = restoring.join().unwrap();
     assert_eq!((result, stage), (Ok(()), Stage::Installing));
-    assert!(seen.iter().any(|v| v["text"].as_str().is_some_and(|t| t.starts_with("Waiting for the other"))));
+    assert!(seen.iter().any(|v| v["text"].as_str().is_some_and(|t| t.starts_with("Waiting for another"))));
 }
 
 #[test]

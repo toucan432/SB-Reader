@@ -1885,7 +1885,10 @@
     <section id="page-restore" class="page">
       <div class="page-head">
         <div class="page-title">iPhone Restore</div>
-        <button id="rsCheckBtn" class="btn" onclick="rsCheck()">Check again</button>
+        <span class="btn-group">
+          <button id="rsDeadBtn" class="btn" style="display:none" onclick="rsDead()">iPhone does not start?</button>
+          <button id="rsCheckBtn" class="btn" onclick="rsCheck()">Check again</button>
+        </span>
       </div>
       <div id="rsWarn" class="rs-box"></div>
       <div id="rsRuns"></div>
@@ -1916,7 +1919,6 @@
         <svg class="rs-pic" viewBox="0 0 26 44" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><rect x="1.5" y="1.5" width="23" height="41" rx="5"/><path d="M10 6h6"/><path d="M9.5 38h7"/></svg>
         <div id="rsEmptyTitle" class="rs-now">Looking for an iPhone...</div>
         <div id="rsEmptyNote" class="rs-note"></div>
-        <button id="rsDeadBtn" class="btn" style="display:none" onclick="rsShow('rsDfuCard', true); rsEl('rsDfuCard').scrollIntoView({ block: 'end' })">iPhone does not start?</button>
       </div>
       <div id="rsPhoneCard" class="card" style="display:none">
         <div id="rsPhones"></div>
@@ -2945,6 +2947,7 @@
   // rsRuns holds the progress cards. Both go by the phone's id.
   let rsPhones = [], rsMax = 1, rsReleases = {}, rsRuns = {}, rsAsked = [];
   let rsBusy = false, rsLoading = false, rsKey = null, rsMode = "", rsDfuTimer = null;
+  let rsDfuOpen = false, rsLeft = 0;  // steps opened by hand; when a phone was sent out of recovery
   const rsPicked = new Set();
   const rsImei = {};  // for when a phone is in recovery mode and no longer says it
   const rsEl = (id) => document.getElementById(id);
@@ -3063,6 +3066,7 @@
   function rsPick(box) {
     if (box.checked) rsPicked.add(box.value);
     else rsPicked.delete(box.value);
+    rsRadio("erase").checked = false;  // chosen for the phones ticked before
     rsButtons();
   }
 
@@ -3073,6 +3077,7 @@
     rsShow("rsPhoneCard", any && !rsBusy);
     rsShow("rsFlashCard", !rsBusy && rsPhones.some(p => !p.error));
     rsShow("rsEmpty", !any && !rsBusy);
+    rsShow("rsDeadBtn", !rsBusy && rsMode !== "busy");
     if (title) {
       rsEl("rsEmptyTitle").textContent = title;
       rsEl("rsEmptyNote").textContent = text || "";
@@ -3095,31 +3100,34 @@
     if (rsBusy || rsLoading) return;
     rsLoading = true;
     if (rsEl("rsAsk").open) rsEl("rsAsk").close();
-    rsShow("rsDeadBtn", false);
     rsNote("rsPhoneNote", "");
     rsRadio("erase").checked = false;
     rsDraw("Reading the iPhone...");
     const res = await rsCall("restore_check");
     rsPhones = res.ok ? res.data.phones : [];
     rsMax = res.ok ? res.data.max : 1;
+    if (res.ok) rsEl("rsWarn").textContent = "";
     rsReleases = {};
     rsPhones.forEach(p => {
+      if (rsRuns[p.id]) rsRuns[p.id].away = false;
       if (p.imei) rsImei[p.id] = p.imei;
       p.imei = rsImei[p.id];
     });
     [...rsPicked].filter(id => !rsPhones.some(p => p.id === id)).forEach(id => rsPicked.delete(id));
     // A phone that failed and does not show up may need the DFU steps
     const lost = Object.entries(rsRuns).some(([id, r]) => r.broken && !rsPhones.some(p => p.id === id));
-    if (rsPhones.length && !rsDfuTimer) rsShow("rsDfuCard", lost);
+    if (rsPhones.length && !rsDfuTimer) rsShow("rsDfuCard", lost || rsDfuOpen);
+    const restarting = Date.now() - rsLeft < 60000;
     if (!rsPhones.length) {
       rsLoading = false;
-      if (!res.ok) rsDraw(rsMode === "busy" ? "A flash is running" : "Not ready yet", res.error);
-      else if (Object.keys(rsRuns).length) rsDraw("Waiting for the iPhone to come back");
+      if (!res.ok) rsMode === "busy" ? rsDraw("A flash is running", "Do not unplug the iPhone, and leave the PC on. The phone shows up here again when it is done.") : rsDraw("Not ready yet", res.error);
+      else if (restarting) rsDraw("The iPhone is restarting", RS_LEFT);
+      else if (Object.values(rsRuns).some(r => r.away)) rsDraw("Waiting for the iPhone to come back");
       else rsDraw("Plug in an iPhone", "Use a cable that also carries data, and plug it into the PC itself. Unlock the iPhone and tap Trust if it asks. You can plug in more than one.");
-      rsShow("rsDeadBtn", rsMode !== "busy");
       return;
     }
-    if (rsPhones.some(p => p.mode === "recovery")) rsNote("rsPhoneNote", "Exit recovery starts the iPhone normally. It deletes nothing.");
+    if (restarting) rsNote("rsPhoneNote", "The iPhone is restarting. " + RS_LEFT, "ok");
+    else if (rsPhones.some(p => p.mode === "recovery")) rsNote("rsPhoneNote", "Exit recovery starts the iPhone normally. It deletes nothing.");
     await rsLatest();
   }
 
@@ -3159,12 +3167,16 @@
         part("time").textContent = `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
       };
       tick();
-      rsRuns[p.id] = { part, clock: setInterval(tick, 1000), ended: false, broken: false };
+      rsRuns[p.id] = { part, clock: setInterval(tick, 1000), ended: false, broken: false, away: false };
       rsEl("rsRuns").append(card);
       rsStep({ id: p.id, stage: "untouched", text: "Starting" });
     });
     // The choice is made, so only the progress stays
-    if (flashing) rsShow("rsDfuCard", false);
+    if (flashing) {
+      if (rsDfuTimer) rsDfu();
+      rsDfuOpen = false;
+      rsShow("rsDfuCard", false);
+    }
     rsDraw();
     rsEl("page-restore").scrollTop = 0;
   }
@@ -3233,11 +3245,15 @@
     if (!v.end) return;
     clearInterval(run.clock);
     run.ended = true;
-    run.broken = v.end === "failed" && v.stage !== "untouched";
+    run.broken = v.end === "failed" && v.stage !== "untouched" && !v.recovered;
+    // Until it is seen again, the phone is on its way back
+    run.away = v.end === "done" || (v.end === "failed" && v.stage !== "untouched");
     part("close").style.display = "";
     part("end").textContent = v.end === "done" ? "This iPhone starts by itself now. That can take a few minutes. Unplug it only when it shows the lock screen or Hello."
       : v.end === "saved" ? "" : `${v.text} ${v.next || ""}`;
   }
+
+  const RS_LEFT = "If it comes back to the cable picture, it needs a restore.";
 
   async function rsExit(id) {
     rsLoading = true;
@@ -3245,8 +3261,15 @@
     const res = await rsCall("restore_exit", id);
     rsLoading = false;
     rsButtons();
-    if (res.ok) rsNote("rsPhoneNote", "The iPhone is restarting. If it comes back to the cable picture, it needs a restore.", "ok");
+    if (res.ok) rsLeft = Date.now();
+    if (res.ok) rsNote("rsPhoneNote", "The iPhone is restarting. " + RS_LEFT, "ok");
     else rsNote("rsPhoneNote", res.error, "err");
+  }
+
+  function rsDead() {
+    rsDfuOpen = true;
+    rsShow("rsDfuCard", true);
+    rsEl("rsDfuCard").scrollIntoView({ block: "end" });
   }
 
   // The iPhone 6s has other buttons for DFU mode
@@ -3276,7 +3299,7 @@
     if (rsDfuTimer) return finish("");
     const lengths = steps.map(s => Number(s.dataset.secs));
     const total = lengths.reduce((a, b) => a + b, 0);
-    let t = -3;
+    let t = -3, before = null;  // phones that were in DFU mode already
     rsEl("rsDfuBtn").textContent = "Stop";
     const tick = async () => {
       if (t < 0) {
@@ -3290,15 +3313,18 @@
         steps.forEach((s, n) => { s.classList.toggle("now", n === i); s.classList.toggle("past", n < i); });
         rsNote("rsDfuNote", "");
         rsEl("rsDfuCount").textContent = lengths[i] - left;
-        if (i >= steps.length - 2) {
-          const timer = rsDfuTimer;
-          rsCall("restore_mode").then(res => {
-            if (timer !== rsDfuTimer || !res.ok) return;
-            if (res.data.mode === "dfu") finish("The iPhone is in DFU mode. Let go of the buttons.", "ok");
-          });
-        }
       }
       t++;
+      const timer = rsDfuTimer;
+      rsCall("restore_mode").then(res => {
+        if (timer !== rsDfuTimer || !res.ok) return;
+        const now = res.data.dfu;
+        if (before && now.some(id => !before.includes(id))) {
+          rsDfuOpen = false;
+          return finish("The iPhone is in DFU mode. Let go of the buttons.", "ok");
+        }
+        before = before ? before.filter(id => now.includes(id)) : now;
+      });
     };
     rsDfuTimer = setInterval(tick, 1000);
     tick();
@@ -3655,6 +3681,8 @@
       if (!inp.value.trim() && owner) inp.value = owner;
     },
     switchTab(tab) {
+      // A phone that gets plugged in must not take the user away from a restore
+      if (activeTab === "restore") return;
       switchTab(tab);
     },
     setQr(svgMarkup) {

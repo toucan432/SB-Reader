@@ -2045,7 +2045,7 @@ fn check_for_updates(app: AppHandle, state: State<'_, AppState>, repo_override: 
 
 #[tauri::command]
 fn install_update(app: AppHandle, state: State<'_, AppState>) {
-    if restore::running() {
+    if restore::busy().is_some() {
         emit_ui(&app, "onUpdateInstall", vec![json!({ "ok": false, "error": "An iPhone is being restored. Update SB-Reader after that." })]);
         return;
     }
@@ -2193,9 +2193,8 @@ pub fn run() {
         })
         .on_window_event(|window, event| {
             if let tauri::WindowEvent::CloseRequested { api, .. } = event {
-                if restore::running() {
+                if let Some(text) = restore::busy() {
                     api.prevent_close();
-                    let text = "An iPhone is being restored. Keep SB-Reader open until it is done.";
                     emit_ui(window.app_handle(), "restoreNotice", vec![json!(text)]);
                 }
             }

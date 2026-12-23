@@ -43,7 +43,7 @@ pub const WORKER_ARG: &str = "--restore-worker";
 const LABEL: &str = "SB-Reader";
 const MIN_BATTERY: i64 = 30;
 /// iPhones that can be flashed at the same time
-pub const MAX_PHONES: usize = 2;
+pub const MAX_PHONES: usize = 4;
 /// Some steps are silent for minutes, none for this long
 const SILENCE: Duration = Duration::from_secs(30 * 60);
 const BOOT_ARGS: &str = "rd=md0 nand-enable-reformat=1 -progress -restore";
@@ -160,6 +160,15 @@ impl Target {
         format!("{:016X}", self.ecid)
     }
 
+    /// A message that says which phone it is about, when there are more
+    fn said(&self, phones: usize, why: String) -> String {
+        if phones < 2 {
+            return why;
+        }
+        let end = self.serial_end().map(|s| format!(", serial number ending in {s}")).unwrap_or_default();
+        format!("{}{end}: {why}", apple::marketing_name(&self.model))
+    }
+
     pub fn payload(&self) -> Value {
         json!({
             "mode": self.mode,
@@ -189,14 +198,14 @@ impl Target {
             match self.battery {
                 None => return Some("The battery level could not be read. Unlock the iPhone and check again.".into()),
                 Some(b) if b < MIN_BATTERY => {
-                    return Some(format!("The battery is at {b}%. Charge it to at least {MIN_BATTERY}% first."))
+                    return Some(format!("The battery is at {b}%. Charge it to at least {MIN_BATTERY}%, then press Check again."))
                 }
                 _ => {}
             }
         }
         if choice == Choice::Erase && self.find_my == Some(true) {
             return Some(
-                "Find My is on, so the iPhone would be locked to its owner's Apple Account after the erase. Turn it off on the phone first: Settings, the name at the top, Find My.".into(),
+                "Find My is on, so the iPhone would be locked to its owner's Apple Account after the erase. Turn it off on the phone first: Settings, the name at the top, Find My. Then press Check again.".into(),
             );
         }
         None
@@ -312,14 +321,19 @@ pub fn stop_download() {
     STOP_DOWNLOAD.store(true, Ordering::Relaxed);
 }
 
+/// The Download only button
+pub fn download(target: &Target, say: Say) -> Result<(), String> {
+    STOP_DOWNLOAD.store(false, Ordering::Relaxed);
+    fetch(target, say)
+}
+
 /// Fetches the newest iOS, or checks the file that is already there. Reports the
 /// text to show, and the percentage while downloading.
-pub fn download(target: &Target, say: Say) -> Result<(), String> {
+fn fetch(target: &Target, say: Say) -> Result<(), String> {
     if DOWNLOADING.swap(true, Ordering::SeqCst) {
         return Err("iOS is already being downloaded.".into());
     }
     let _clear = Clear(&DOWNLOADING);
-    STOP_DOWNLOAD.store(false, Ordering::Relaxed);
     say(json!({ "stage": Stage::Untouched, "text": "Asking Apple for the newest iOS" }));
     let release = firmware::newest(&target.model).map_err(|e| e.to_string())?;
     let signing = firmware::signing(&release, target.board, target.chip).map_err(|e| e.to_string())?;
@@ -382,6 +396,20 @@ fn locked(path: &Path) -> bool {
     std::fs::File::open(path).is_ok_and(|f| matches!(f.try_lock(), Err(std::fs::TryLockError::WouldBlock)))
 }
 
+static FLASHING: AtomicBool = AtomicBool::new(false);
+
+/// Why the app must stay open now, if it must. Covers the download that comes
+/// before a restore too: closing the app then would drop the restore unnoticed.
+pub fn busy() -> Option<&'static str> {
+    if running() {
+        Some("An iPhone is being restored. Do not unplug it, and keep SB-Reader open until it is done.")
+    } else if FLASHING.load(Ordering::Relaxed) {
+        Some("iOS is still being prepared, and the iPhone was not changed yet. Press Stop first if you do not want to go on.")
+    } else {
+        None
+    }
+}
+
 struct Clear(&'static AtomicBool);
 
 impl Drop for Clear {
@@ -397,12 +425,17 @@ pub fn flash(ids: &[String], choice: Choice, confirmed: bool, say: Say) -> Resul
     if running() {
         return Err("A restore is already running.".into());
     }
+    if FLASHING.swap(true, Ordering::SeqCst) {
+        return Err("A restore is already running.".into());
+    }
+    let _clear = Clear(&FLASHING);
+    STOP_DOWNLOAD.store(false, Ordering::Relaxed);
     let phones = pick(&found_now(), ids, choice, confirmed)?;
     let mut models: Vec<&str> = Vec::new();
     for phone in &phones {
         if !models.contains(&phone.model.as_str()) {
             models.push(&phone.model);
-            download(phone, &|v| ids.iter().for_each(|id| say(about(id, v.clone()))))?;
+            fetch(phone, &|v| ids.iter().for_each(|id| say(about(id, v.clone()))))?;
         }
     }
     start(ids, choice, confirmed, say)
@@ -438,7 +471,7 @@ fn pick(found: &[Target], ids: &[String], choice: Choice, confirmed: bool) -> Re
         if phones.iter().any(|p| p.ecid == phone.ecid) {
             return Err("The same iPhone was picked twice.".into());
         }
-        allowed(phone, id, choice, confirmed)?;
+        allowed(phone, id, choice, confirmed).map_err(|why| phone.said(ids.len(), why))?;
         phones.push(phone.clone());
     }
     Ok(phones)
@@ -454,8 +487,16 @@ fn start(ids: &[String], choice: Choice, confirmed: bool, say: Say) -> Result<()
     // Everything that can go wrong for one phone comes before the first start
     let jobs: Vec<Job> = pick(&found_now(), ids, choice, confirmed)?
         .into_iter()
-        .map(|t| prepare(t, choice))
+        .map(|t| {
+            let of = t.clone();
+            prepare(t, choice).map_err(|why| of.said(ids.len(), why))
+        })
         .collect::<Result<_, _>>()?;
+    // The Stop button goes away first, so it is never there without working
+    ids.iter().for_each(|id| step(&|v| say(about(id, v)), Stage::Untouched, "Checking the iOS file", None));
+    if STOP_DOWNLOAD.load(Ordering::Relaxed) {
+        return Err(firmware::Fail::Cancelled.to_string());
+    }
     std::thread::scope(|s| {
         for job in &jobs {
             s.spawn(move || {
@@ -557,7 +598,7 @@ impl Stage {
         match self {
             Stage::Untouched => "Nothing on the iPhone was changed.",
             Stage::Recovery => "iOS was not touched yet. If the iPhone shows a cable and a computer, press Exit recovery to start it normally.",
-            Stage::Installing => "The iPhone needs another restore before it can be used. Leave it plugged in. If it shows a cable and a computer, choose Erase everything and press Start Flash again. If the screen stays black, use the DFU steps below.",
+            Stage::Installing => "The iPhone needs another restore before it can be used. Leave it plugged in. If it shows a cable and a computer, choose Erase everything and press Start Flash again, which deletes everything on it. If the screen stays black, use the DFU steps below.",
         }
     }
 }
@@ -595,11 +636,12 @@ pub fn worker() {
     match result {
         Ok(()) => say(json!({ "end": "done", "stage": stage, "text": format!("iOS {} is installed.", job.release.version) })),
         Err(why) => {
-            let mut next = stage.next();
+            let (mut next, mut recovered) = (stage.next(), false);
             if stage == Stage::Recovery && runtime.block_on(leave_recovery(&Real, job.ecid)).is_ok() {
                 next = "iOS was not touched, and the iPhone is starting normally again.";
+                recovered = true;
             }
-            say(json!({ "end": "failed", "stage": stage, "text": why, "next": next }));
+            say(json!({ "end": "failed", "stage": stage, "text": why, "next": next, "recovered": recovered }));
         }
     }
 }
@@ -630,7 +672,7 @@ async fn take_turn(path: PathBuf, say: Say<'_>) -> Result<Turn, String> {
     if file.try_lock().is_ok() {
         return Ok(file);
     }
-    step(say, Stage::Untouched, "Waiting for the other iPhone to start installing", None);
+    step(say, Stage::Untouched, "Waiting for another iPhone to start installing", None);
     tokio::task::spawn_blocking(move || file.lock().map(|_| file))
         .await
         .map_err(|e| e.to_string())?
@@ -1235,7 +1277,7 @@ pub fn exit_recovery(id: &str) -> Result<(), String> {
 pub fn plugged() -> Value {
     use std::hash::{DefaultHasher, Hash, Hasher};
     if running() {
-        return json!({ "mode": "busy", "key": "busy" });
+        return json!({ "mode": "busy", "key": "busy", "dfu": [] });
     }
     let (waiting, normal) = (recovery_usb::list(), apple::connected());
     let mode = if waiting.iter().any(|p| p.dfu) {
@@ -1252,7 +1294,8 @@ pub fn plugged() -> Value {
     for p in &waiting {
         (p.ecid, p.dfu).hash(&mut hash);
     }
-    json!({ "mode": mode, "key": format!("{:x}", hash.finish()) })
+    let dfu: Vec<String> = waiting.iter().filter(|p| p.dfu).map(|p| format!("{:016X}", p.ecid)).collect();
+    json!({ "mode": mode, "key": format!("{:x}", hash.finish()), "dfu": dfu })
 }
 
 #[cfg(test)]
