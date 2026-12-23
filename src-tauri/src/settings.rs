@@ -139,14 +139,25 @@ fn parse_settings(raw: &str) -> (Settings, bool) {
 /// Settings, and a message for the user if the file was damaged.
 pub fn load_settings() -> (Settings, Option<String>) {
     let path = get_settings_path();
-    let (mut s, damaged) = match fs::read(&path) {
+    let mut read = fs::read(&path);
+    for _ in 0..5 {
+        match &read {
+            // Another program may be holding it for a moment
+            Err(e) if e.kind() != std::io::ErrorKind::NotFound => {
+                std::thread::sleep(std::time::Duration::from_millis(200));
+                read = fs::read(&path);
+            }
+            _ => break,
+        }
+    }
+    let (mut s, damaged) = match read {
         Ok(raw) => parse_settings(&String::from_utf8_lossy(&raw)),
-        Err(_) => (Settings::default(), false),
+        Err(e) => (Settings::default(), e.kind() != std::io::ErrorKind::NotFound),
     };
     let notice = damaged.then(|| {
         // The next change overwrites the file, so keep what was in it
         let _ = fs::copy(&path, path.with_extension("json.bak"));
-        "The settings file was damaged, so some settings are back to their defaults. Check the shop name and output folder in Settings.".to_string()
+        "The settings file was damaged or could not be read, so some settings are back to their defaults. Check the shop name and output folder in Settings.".to_string()
     });
 
     if s.projects_dir.trim().is_empty() {

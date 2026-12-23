@@ -9,10 +9,10 @@ use std::env;
 use std::io::{Read, Write};
 use std::net::{SocketAddr, TcpStream};
 use std::path::PathBuf;
-use std::process::Command;
+use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 #[cfg(target_os = "windows")]
 use std::os::windows::process::CommandExt;
@@ -280,6 +280,11 @@ pub fn find_adb_executable() -> Option<PathBuf> {
 }
 
 pub fn run_adb(args: &[&str], serial: &str) -> (bool, String) {
+    run_adb_for(args, serial, Duration::from_secs(40))
+}
+
+/// adb.exe itself waits forever for a phone that went out of reach
+fn run_adb_for(args: &[&str], serial: &str, limit: Duration) -> (bool, String) {
     let Some(adb) = find_adb_executable() else {
         return (false, ADB_MISSING.to_string());
     };
@@ -291,7 +296,30 @@ pub fn run_adb(args: &[&str], serial: &str) -> (bool, String) {
     #[cfg(target_os = "windows")]
     cmd.creation_flags(0x08000000); // CREATE_NO_WINDOW
 
-    match cmd.output() {
+    let done = cmd.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().and_then(|mut child| {
+        let (tx, rx) = std::sync::mpsc::channel();
+        let read = |mut from: Box<dyn Read + Send>| {
+            let tx = tx.clone();
+            std::thread::spawn(move || {
+                let mut all = Vec::new();
+                let _ = from.read_to_end(&mut all);
+                let _ = tx.send(());
+                all
+            })
+        };
+        let out = read(Box::new(child.stdout.take().expect("piped")));
+        let err = read(Box::new(child.stderr.take().expect("piped")));
+        let end = Instant::now() + limit;
+        for _ in 0..2 {
+            if rx.recv_timeout(end.saturating_duration_since(Instant::now())).is_err() {
+                let _ = child.kill();
+                let _ = child.wait();
+                return Err(std::io::Error::new(std::io::ErrorKind::TimedOut, "the phone did not answer"));
+            }
+        }
+        Ok(std::process::Output { status: child.wait()?, stdout: out.join().unwrap_or_default(), stderr: err.join().unwrap_or_default() })
+    });
+    match done {
         Ok(out) => {
             let mut text = String::from_utf8_lossy(&out.stdout).to_string();
             let err = String::from_utf8_lossy(&out.stderr);
@@ -391,7 +419,7 @@ pub fn detect_adb_devices(sock: &AdbSocketClient, raw_devices_text: Option<&str>
                 let prop_cmd = "getprop ro.product.manufacturer; echo '---'; getprop ro.config.marketing_name; echo '---'; getprop ro.serialno";
                 let out = sock
                     .shell(&serial, prop_cmd, 2000)
-                    .unwrap_or_else(|_| run_adb(&["shell", prop_cmd], &serial).1);
+                    .unwrap_or_else(|_| run_adb_for(&["shell", prop_cmd], &serial, Duration::from_secs(4)).1);
                 let mut chunks = out.split("---");
                 let m1 = chunks.next().unwrap_or("").trim().to_string();
                 let m2 = chunks.next().unwrap_or("").trim().to_string();
@@ -607,7 +635,7 @@ pub fn scan_device_fast_adb(
         .and_then(|raw| check_complete(&raw).map(|_| raw));
 
     let mut parsed = match read {
-        Ok(raw) => parse_fast_adb_dump(&raw, &target.serial, Some(&target.name)),
+        Ok(raw) => parse_fast_adb_dump(&raw, &target.serial, Some(crate::models::without_number(&target.name))),
         // A freshly reset phone at its setup screens refuses every command but this
         Err(why) => sock
             .shell(&target.serial, "tradeinmode getstatus", 3000)
@@ -652,7 +680,7 @@ pub fn poll_live_telemetry(
 
     let raw = sock
         .shell(serial, cmd, 3500)
-        .unwrap_or_else(|_| run_adb(&["shell", cmd], serial).1);
+        .unwrap_or_else(|_| run_adb_for(&["shell", cmd], serial, Duration::from_secs(4)).1);
     let low = raw.to_lowercase();
     if raw.is_empty() || (!low.contains("level:") && !low.contains("sys_voltage_now")) {
         return (None, prev_cpu);

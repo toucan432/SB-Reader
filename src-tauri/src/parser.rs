@@ -126,6 +126,12 @@ pub fn parse_batteryproperties_parcel(lines: &[String]) -> Option<i64> {
     Some(signed)
 }
 
+/// Android gives the charge in uAh, some phones in mAh. No phone holds 15,000 mAh,
+/// and one that is nearly empty has less than 50,000 uAh.
+fn charge_mah(v: i64) -> i64 {
+    if v > 15_000 { (v as f64 / 1000.0).round() as i64 } else { v }
+}
+
 pub fn normalize_current_ma(raw_val: i64, status_str: &str, is_microamps: bool) -> i64 {
     let mut ma = if is_microamps {
         (raw_val as f64 / 1000.0).round() as i64
@@ -277,6 +283,7 @@ pub fn parse_fast_adb_dump(
     let mut scale: Option<i64> = None;
     let mut raw_curr: Option<i64> = None;
     let mut raw_curr_is_ua = false;
+    let mut sys_is_ua = false;
     let mut sys_cap_full: Option<i64> = None;
     let mut sys_cap_des: Option<i64> = None;
     let mut samsung_bsoh: Option<i64> = None;
@@ -384,11 +391,7 @@ pub fn parse_fast_adb_dump(
             && t.battery_charge_counter_mah.is_none()
         {
             if let Some(v) = first_uint(line) {
-                let mah = if v > 50_000 {
-                    (v as f64 / 1000.0).round() as i64
-                } else {
-                    v
-                };
+                let mah = charge_mah(v);
                 if mah > 0 {
                     t.battery_charge_counter_mah = Some(mah);
                 }
@@ -417,14 +420,14 @@ pub fn parse_fast_adb_dump(
             if let Some(v) = first_uint(line) {
                 if low.contains("msavedbatteryusage") {
                     t.battery_cycles = Some(((v as f64 / 100.0) * 100.0).round() / 100.0);
-                } else if v < 10_000 {
+                } else if v < 10_000 && t.battery_cycles.unwrap_or(0.0) == 0.0 {
+                    // Read from several places: a 0 from one must not hide a count from another
                     t.battery_cycles = Some(v as f64);
                 }
             }
         } else if low.contains("first_usage_date")
             || low.contains("msavedbatteryfirstusedate")
             || low.contains("battery firstusedate")
-            || low.contains("manufacturing_date")
         {
             if t.battery_first_use.is_none() {
                 let val = line.rsplit_once(':').or_else(|| line.rsplit_once('=')).map(|(_, v)| v).unwrap_or("");
@@ -434,6 +437,7 @@ pub fn parse_fast_adb_dump(
             }
         } else if low.contains("/charge_full:") || low.contains("power_supply_charge_full=") || low.contains("/batt_full_capacity:") || low.contains("/fg_fullcapnom:") {
             if let Some(v) = first_uint(line) {
+                sys_is_ua |= low.contains("charge_full") && v > 50_000;
                 let mah = if v > 50_000 { (v as f64 / 1000.0).round() as i64 } else { v };
                 if (500..=15_000).contains(&mah) && sys_cap_full.is_none() {
                     sys_cap_full = Some(mah);
@@ -554,7 +558,8 @@ pub fn parse_fast_adb_dump(
     // Decided after the brand is known so small Pixel readings near full aren't read as mA.
     if let Some(rc) = raw_curr {
         let st = t.battery_status.as_deref().unwrap_or("Unknown");
-        let is_ua = raw_curr_is_ua || t.device_brand == "pixel";
+        // Elsewhere a full charge in uAh means the current beside it is in uA
+        let is_ua = raw_curr_is_ua || t.device_brand == "pixel" || (sys_is_ua && t.device_brand != "samsung");
         t.battery_current_ma = Some(normalize_current_ma(rc, st, is_ua));
     }
 
@@ -683,7 +688,7 @@ pub fn parse_live_telemetry_dump(
             }
         } else if low.starts_with("charge counter:") && s.charge_counter_mah.is_none() {
             if let Some(v) = first_uint(line) {
-                let mah = if v > 50_000 { (v as f64 / 1000.0).round() as i64 } else { v };
+                let mah = charge_mah(v);
                 if mah > 0 {
                     s.charge_counter_mah = Some(mah);
                 }
@@ -726,7 +731,7 @@ pub fn parse_live_telemetry_dump(
     }
     if s.charge_counter_mah.is_none() {
         if let Some(cc) = sys_vals.get("charge_counter").and_then(|v| first_uint(v)) {
-            let mah = if cc > 50_000 { (cc as f64 / 1000.0).round() as i64 } else { cc };
+            let mah = charge_mah(cc);
             if mah > 0 {
                 s.charge_counter_mah = Some(mah);
             }
@@ -1482,6 +1487,27 @@ DUMP OF SERVICE other:
             fs::remove_file(p).unwrap();
             assert!(err.contains("no battery data"), "{err}");
         }
+    }
+
+    #[test]
+    fn small_and_missing_values_are_not_misread() {
+        let t = parse_fast_adb_dump("\
+[ro.product.manufacturer]: [Nothing]
+[ro.product.model]: [A065]
+  level: 1
+  status: 5
+  Charge counter: 45000
+/sys/class/power_supply/battery/charge_full: 4500000
+/sys/class/power_supply/battery/current_now: 5000
+/sys/class/power_supply/battery/cycle_count: 312
+/sys/class/power_supply/battery/cycle_count: 0
+/sys/class/power_supply/battery/manufacturing_date: 1653004800
+", "S", None);
+        assert_eq!(t.battery_charge_counter_mah, Some(45));
+        assert_eq!(t.battery_current_ma, Some(5));
+        assert_eq!(t.battery_cycles, Some(312.0));
+        assert_eq!(t.battery_first_use, None); // made is not first used
+        assert_eq!(t.marketing_name.as_deref(), Some("A065")); // not a Galaxy A06
     }
 
     // Example from Google's trade-in mode page

@@ -24,6 +24,9 @@ pub const WORKER_ARG: &str = "--backup-worker";
 /// Our own note in a backup's folder. Only written when the backup is complete.
 const NOTE: &str = "sb-reader.json";
 const STOP: &str = "backup-stop";
+const STOPPED: &str = "The backup was stopped.";
+/// An iPhone can be busy for minutes without a word, but not this long
+const SILENCE: Duration = Duration::from_secs(20 * 60);
 const KEPT: &str = "Nothing on the iPhone was changed.";
 const HALFWAY: &str = "The backup on this PC is still complete. If the iPhone does not start properly, erase it on the Flash page and put the backup on it again.";
 
@@ -123,7 +126,15 @@ pub fn delete(id: &str) -> Result<(), String> {
     if !is_id(id) {
         return Err("This backup was not found.".into());
     }
-    std::fs::remove_dir_all(folder()?.join(id)).map_err(|e| format!("The backup could not be deleted. ({e})"))
+    remove(&folder()?.join(id)).map_err(|e| format!("The backup could not be deleted completely. ({e})"))
+}
+
+/// Our note goes first: a backup that lost only some of its files must not be offered
+fn remove(dir: &Path) -> std::io::Result<()> {
+    match std::fs::remove_file(dir.join(NOTE)) {
+        Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(e),
+        _ => std::fs::remove_dir_all(dir),
+    }
 }
 
 /// Stops a backup. Putting a backup on a phone cannot be stopped safely.
@@ -174,6 +185,13 @@ pub fn transfer(from: &str, to: &str, password: Option<String>, confirmed: bool,
     if ended.into_inner().unwrap_or_else(|e| e.into_inner()) != "done" {
         return Ok(());
     }
+    // A press on Stop that was already on its way still counts
+    std::thread::sleep(Duration::from_millis(1500));
+    if restore::home()?.join(STOP).exists() {
+        say(json!({ "end": "failed", "stage": Stage::Untouched, "text": "Stopped. The backup is kept on this PC.", "next": "Nothing on the iPhones was changed." }));
+        return Ok(());
+    }
+    apple::find_again(to);
     load(to, from, password, confirmed, say)
 }
 
@@ -300,28 +318,41 @@ async fn take(job: &Job) -> Result<String, String> {
     let root = folder()?;
     let dir = root.join(&job.source);
     std::fs::create_dir_all(&dir).map_err(|e| format!("The backup could not be saved on this PC. ({e})"))?;
-    let locked = phone.lockdown.get_value(Some("WillEncrypt"), Some("com.apple.mobile.backup")).await;
-    let locked = locked.ok().and_then(|v| v.as_boolean()).unwrap_or(false);
     let info = about(&mut phone, job).await;
     let disk = Disk::new("Backing up", Stage::Untouched, true);
-    let end = client.backup_from_path(&root, Some(&job.source), None, &disk).await;
+    let end = tokio::select! {
+        end = client.backup_from_path(&root, Some(&job.source), None, &disk) => end,
+        why = disk.watch() => return Err(why),
+    };
     if disk.stopped() {
-        return Err("The backup was stopped.".into());
+        return Err(STOPPED.into());
     }
     answer(end.map_err(plain)?)?;
     tell(json!({ "stage": Stage::Untouched, "text": "Checking the backup" }));
+    let said = |key: &str| info.get(key).and_then(|v| v.as_string()).unwrap_or_default().to_string();
+    let (name, ios) = (said("Device Name"), said("Product Version"));
     Plist::Dictionary(info).to_file_xml(dir.join("Info.plist")).map_err(|e| e.to_string())?;
+    if ios.is_empty() {
+        return Err("The iPhone did not say its iOS version, so this backup could not be put on a phone safely. Try again.".into());
+    }
     let made = Note {
-        name: text(&mut phone, "DeviceName").await,
+        name,
         model: job.model.clone(),
-        ios: text(&mut phone, "ProductVersion").await,
+        ios,
         date: chrono::Local::now().format("%Y-%m-%d %H:%M").to_string(),
         size: size_of(&dir),
-        locked,
+        locked: is_locked(&dir)?,
     };
     std::fs::write(dir.join(NOTE), serde_json::to_vec(&made).map_err(|e| e.to_string())?).map_err(|e| e.to_string())?;
     note(&dir).ok_or("The backup is not complete. Try again.")?;
     Ok("The backup is complete.".into())
+}
+
+/// Said by the backup itself
+fn is_locked(dir: &Path) -> Result<bool, String> {
+    let manifest = Plist::from_file(dir.join("Manifest.plist")).map_err(|e| e.to_string())?;
+    let said = manifest.as_dictionary().and_then(|d| d.get("IsEncrypted")).and_then(|v| v.as_boolean());
+    said.ok_or_else(|| "The backup is not complete. Try again.".into())
 }
 
 fn size_of(dir: &Path) -> u64 {
@@ -398,7 +429,10 @@ async fn give(job: &Job, stage: &mut Stage) -> Result<String, String> {
         how = how.with_password(p);
     }
     let disk = Disk::new("Copying to the iPhone", Stage::Installing, false);
-    let end = client.restore_from_path(&root, Some(&job.source), Some(how), &disk).await.map_err(plain)?;
+    let end = tokio::select! {
+        end = client.restore_from_path(&root, Some(&job.source), Some(how), &disk) => end.map_err(plain)?,
+        why = disk.watch() => return Err(why),
+    };
     // Refused before a single file went over
     if disk.sent.load(Ordering::Relaxed) == 0 && answer(end.clone()).is_err() {
         *stage = Stage::Untouched;
@@ -439,12 +473,30 @@ struct Disk {
     looked: Mutex<Option<Instant>>,
     shown: Mutex<Option<Instant>>,
     sent: AtomicU64,
+    heard: Mutex<Instant>,
 }
 
 impl Disk {
     fn new(text: &'static str, stage: Stage, can_stop: bool) -> Disk {
         let stop = can_stop.then(|| restore::home().ok()).flatten().map(|h| h.join(STOP));
-        Disk { text, stage, stop, looked: Mutex::new(None), shown: Mutex::new(None), sent: AtomicU64::new(0) }
+        Disk { text, stage, stop, looked: Mutex::new(None), shown: Mutex::new(None), sent: AtomicU64::new(0), heard: Mutex::new(Instant::now()) }
+    }
+
+    fn hear(&self) {
+        *self.heard.lock().unwrap_or_else(|e| e.into_inner()) = Instant::now();
+    }
+
+    /// Ends when Stop was pressed or the iPhone has been silent for too long
+    async fn watch(&self) -> String {
+        loop {
+            tokio::time::sleep(Duration::from_millis(500)).await;
+            if self.stopped() {
+                return STOPPED.into();
+            }
+            if self.heard.lock().unwrap_or_else(|e| e.into_inner()).elapsed() > SILENCE {
+                return "The iPhone has stopped answering. Unlock it, check the cable and try again.".into();
+            }
+        }
     }
 
     fn stopped(&self) -> bool {
@@ -467,9 +519,11 @@ impl BackupDelegate for Disk {
         FsBackupDelegate.get_free_disk_space(path)
     }
     fn open_file_read<'a>(&'a self, path: &'a Path) -> Later<'a, Done<Box<dyn Read + Send>>> {
+        self.hear();
         Box::pin(async move { FsBackupDelegate.open_file_read(path).await })
     }
     fn create_file_write<'a>(&'a self, path: &'a Path) -> Later<'a, Done<Box<dyn Write + Send>>> {
+        self.hear();
         Box::pin(async move {
             if due(&self.looked) && self.stopped() {
                 return Err(IdeviceError::InternalError("stopped".into()));
@@ -500,6 +554,7 @@ impl BackupDelegate for Disk {
     }
 
     fn on_progress(&self, p: BackupProgress) {
+        self.hear();
         self.sent.fetch_max(p.session_bytes_done, Ordering::Relaxed);
         if due(&self.shown) {
             let percent = (p.overall_progress > 0.0).then(|| p.overall_progress.min(100.0) as u64);
@@ -566,8 +621,41 @@ mod tests {
         std::fs::write(dir.join(NOTE), serde_json::to_vec(&n).unwrap()).unwrap();
         assert!(note(&dir).is_some());
         assert!(size_of(&dir) > 2);
+        for (said, locked) in [(true, true), (false, false)] {
+            let d: Dictionary = [("IsEncrypted".to_string(), Plist::from(said))].into_iter().collect();
+            Plist::from(d).to_file_xml(dir.join("Manifest.plist")).unwrap();
+            assert_eq!(is_locked(&dir), Ok(locked));
+        }
         state("uploading");
         assert!(note(&dir).is_none(), "a newer one was cut off");
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_half_deleted_backup_is_not_offered() {
+        use std::os::windows::fs::OpenOptionsExt;
+        let dir = std::env::temp_dir().join(format!("sbr-backup-del-{}", std::process::id()));
+        std::fs::create_dir_all(dir.join("7a")).unwrap();
+        for f in ["7a/file", NOTE] {
+            std::fs::write(dir.join(f), "x").unwrap();
+        }
+        let held = std::fs::OpenOptions::new().read(true).share_mode(0).open(dir.join("7a/file")).unwrap();
+        assert!(remove(&dir).is_err());
+        assert!(!dir.join(NOTE).exists());
+        drop(held);
+        remove(&dir).unwrap();
+        assert!(!dir.exists());
+    }
+
+    #[test]
+    fn stop_works_while_the_iphone_is_silent() {
+        let stop = std::env::temp_dir().join(format!("sbr-stop-{}", std::process::id()));
+        std::fs::write(&stop, "").unwrap();
+        let disk = Disk { stop: Some(stop.clone()), ..Disk::new("TEST", Stage::Untouched, false) };
+        let run = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
+        let end = run.block_on(async { tokio::time::timeout(Duration::from_secs(5), disk.watch()).await });
+        std::fs::remove_file(stop).unwrap();
+        assert_eq!(end.unwrap(), STOPPED);
     }
 }

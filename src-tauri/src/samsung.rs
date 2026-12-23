@@ -7,6 +7,7 @@
 use crate::adb::{self, AdbSocketClient};
 use crate::firmware;
 use crate::restore::{self, Pace, Say, Stage};
+use nusb::MaybeFuture;
 use samloader_fus::{futures::io::AsyncReadExt, DataSource, FusClient, ParallelDataSource};
 use samloader_odin::futures::{executor::block_on, io::AllowStdIo};
 use samloader_odin::usb::UsbBackendOption;
@@ -127,7 +128,12 @@ fn find(id: &str) -> Result<Phone, String> {
 
 /// What the page shows: the phones, and a flash that still has to be finished
 pub fn check() -> Result<Value, String> {
-    let list: Vec<Value> = phones()
+    let phones = phones();
+    // It runs normally again, so there is nothing left to finish
+    if !restore::running() && saved().is_some_and(|j| phones.iter().any(|p| p.id == j.id)) {
+        let _ = std::fs::remove_file(folder()?.join(UNFINISHED));
+    }
+    let list: Vec<Value> = phones
         .into_iter()
         .map(|p| {
             let mut v = json!(p);
@@ -142,6 +148,15 @@ pub fn check() -> Result<Value, String> {
 
 fn in_download_mode() -> bool {
     runtime().is_ok_and(|r| r.block_on(samloader_odin::usb::detect_device(UsbBackendOption::Vcom, false)).unwrap_or(false))
+}
+
+/// In download mode they all look the same, so only one may be there
+fn only_one() -> Result<(), String> {
+    let found = nusb::list_devices().wait().map(|l| l.filter(|d| d.vendor_id() == 0x04E8 && d.product_id() == 0x685D).count());
+    match found {
+        Ok(n) if n > 1 => Err("More than one Samsung phone is in download mode. Leave only the right one plugged in.".into()),
+        _ => Ok(()),
+    }
 }
 
 fn runtime() -> Result<tokio::runtime::Runtime, String> {
@@ -291,15 +306,16 @@ fn part_of(name: &str) -> Option<usize> {
 }
 
 fn unpack(zip: &Path, to: &Path, say: Say) -> Result<(), String> {
-    let bad = |e: zip::result::ZipError| format!("The downloaded file cannot be opened. Start again to download it once more. ({e})");
-    let mut archive = zip::ZipArchive::new(BufReader::new(File::open(zip).map_err(|e| disk(&e))?)).map_err(|e| {
+    // Deleted, or the same damaged file would be found again next time
+    let bad = |e: &dyn std::fmt::Display| {
         let _ = std::fs::remove_file(zip);
-        bad(e)
-    })?;
+        format!("The downloaded file is damaged. Start again to download it once more. ({e})")
+    };
+    let mut archive = zip::ZipArchive::new(BufReader::new(File::open(zip).map_err(|e| disk(&e))?)).map_err(|e| bad(&e))?;
     let names: Vec<String> = archive.file_names().filter(|n| part_of(n).is_some()).map(String::from).collect();
     let mut total = 0;
     for n in &names {
-        total += archive.by_name(n).map_err(bad)?.size();
+        total += archive.by_name(n).map_err(|e| bad(&e))?.size();
     }
     // Finished files only, so a stop halfway is never taken for a whole set
     let half = to.with_extension("half");
@@ -308,7 +324,7 @@ fn unpack(zip: &Path, to: &Path, say: Say) -> Result<(), String> {
     let (mut done, mut shown) = (0u64, None::<Instant>);
     let mut buf = vec![0u8; 1 << 20];
     for n in &names {
-        let mut from = archive.by_name(n).map_err(bad)?;
+        let mut from = archive.by_name(n).map_err(|e| bad(&e))?;
         let mut file = File::create(half.join(n)).map_err(|e| disk(&e))?;
         loop {
             if restore::stopping() {
@@ -316,7 +332,10 @@ fn unpack(zip: &Path, to: &Path, say: Say) -> Result<(), String> {
                 let _ = std::fs::remove_dir_all(&half);
                 return Err(firmware::Fail::Cancelled.to_string());
             }
-            let got = std::io::Read::read(&mut from, &mut buf).map_err(|e| disk(&e))?;
+            let got = std::io::Read::read(&mut from, &mut buf).map_err(|e| match e.kind() {
+                std::io::ErrorKind::InvalidData | std::io::ErrorKind::InvalidInput | std::io::ErrorKind::UnexpectedEof => bad(&e),
+                _ => disk(&e),
+            })?;
             if got == 0 {
                 break;
             }
@@ -407,12 +426,17 @@ pub fn flash(id: &str, say: Say) -> Result<(), String> {
 }
 
 /// The Finish flash button, for a phone that is still in download mode
-pub fn finish(say: Say) -> Result<(), String> {
+/// The phone cannot be asked which one it is, so the user has to say it is the right one.
+pub fn finish(confirmed: bool, say: Say) -> Result<(), String> {
+    if !confirmed {
+        return Err("Finishing the flash was not confirmed.".into());
+    }
     let _busy = restore::Preparing::begin()?;
     let job = Job { again: true, ..saved().ok_or("There is no flash to finish.")? };
     if !in_download_mode() {
         return Err("No phone in download mode is connected.".into());
     }
+    only_one()?;
     verify(&parts(&job.dir, &job.model)?, say)?;
     begin(&job, say)
 }
@@ -505,6 +529,7 @@ async fn connect() -> Result<OdinSession, String> {
     let mut why = "The phone did not show up in download mode. Samsung's USB driver may be missing on this PC.".to_string();
     let mut greeted = 0;
     while Instant::now() < until && greeted < 6 {
+        only_one()?;
         if let Ok(phone) = OdinConnection::connect(UsbBackendOption::Vcom, false).await {
             greeted += 1;
             match phone.begin_session().await {

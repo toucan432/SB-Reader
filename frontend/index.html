@@ -2140,15 +2140,16 @@
         <div id="bkList"></div>
         <details class="rs-note"><summary>What is in a backup?</summary>Photos, messages, contacts, settings and app data. Apps come from the App Store again. Saved passwords and Health data are only in it when a backup password is set on the iPhone. The files are private: delete them when the customer has the phone back.</details>
       </div>
-      <dialog id="bkDialog" class="rs-ask">
-        <div class="tbl-title" id="bkDialogTitle"></div>
-        <div id="bkDialogText" class="rs-note"></div>
-        <div class="btn-group">
-          <button class="btn" autofocus onclick="rsEl('bkDialog').close()">Cancel</button>
-          <button id="bkDialogYes" class="btn btn-danger"></button>
-        </div>
-      </dialog>
     </section>
+
+    <dialog id="bkDialog" class="rs-ask">
+      <div class="tbl-title" id="bkDialogTitle"></div>
+      <div id="bkDialogText" class="rs-note"></div>
+      <div class="btn-group">
+        <button class="btn" autofocus onclick="rsEl('bkDialog').close()">Cancel</button>
+        <button id="bkDialogYes" class="btn btn-danger"></button>
+      </div>
+    </dialog>
 
     <!-- STRUCTURED LOG TAB -->
     <section id="page-log" class="page">
@@ -2927,7 +2928,7 @@
     backup_start: (a) => ({ id: a[0] || "" }),
     backup_put: (a) => ({ id: a[0] || "", source: a[1] || "", live: a[2] === true, password: a[3] || null, confirmed: a[4] === true }),
     samsung_latest: (a) => ({ id: a[0] || "" }),
-    samsung_flash: (a) => ({ id: a[0] || "" }),
+    samsung_flash: (a) => ({ id: a[0] || "", confirmed: !!a[1] }),
     restore_start: (a) => ({ ids: a[0] || [], choice: a[1] || "", confirmed: a[2] === true }),
     check_for_updates: (a) => ({ repoOverride: a[0] !== undefined ? a[0] : null }),
   };
@@ -3607,7 +3608,7 @@
 
   function smDraw() {
     rsShow("smCard", !rsBusy && (smPhones.length > 0 || !!smOpen));
-    const open = smOpen ? `<div class="rs-phone">${phonePic(smOpen.name)}<div class="rs-id"><div class="rs-name">${escHtml(smOpen.name)}<span class="val-pill warn">Not finished</span></div><div class="rs-ios">The last flash was cut off. Plug in the same phone to finish it.</div></div><button class="btn btn-primary rs-start" onclick="smFlash(-1)">Finish flash</button></div>` : "";
+    const open = smOpen ? `<div class="rs-phone">${phonePic(smOpen.name)}<div class="rs-id"><div class="rs-name">${escHtml(smOpen.name)}<span class="val-pill warn">Not finished</span></div><div class="rs-ios">The last flash was cut off. Plug in the same phone to finish it.</div></div><button class="btn btn-primary rs-start" onclick="smFinish()">Finish flash</button></div>` : "";
     rsEl("smPhones").innerHTML = open + smPhones.map((p, n) => {
       const r = smNewest[p.id], now = `Android ${escHtml(p.android)}, ${escHtml(p.version)}`;
       const line = p.block ? escHtml(p.block)
@@ -3644,11 +3645,17 @@
   }
   setInterval(smWatch, 1000);
 
+  // In download mode a phone does not say which one it is
+  function smFinish() {
+    if (rsBusy || rsLoading || !smOpen) return;
+    bkQuestion(`Is this the ${smOpen.name}?`, `The files are for ${smOpen.model}. On any other phone they can stop it from starting. Go on only if the phone on the Downloading screen is the one whose flash was cut off.`, "Yes, finish flash", () => smFlash(-1));
+  }
+
   async function smFlash(n) {
     const p = n < 0 ? smOpen : smPhones[n];
     if (rsBusy || rsLoading || !p) return;
     rsBegin([{ id: "samsung", samsung: true, name: p.name, model: p.model }], "Do not unplug the phone, and leave the PC on. It restarts and shows a Downloading screen.", true);
-    const res = await rsCall("samsung_flash", n < 0 ? "" : p.id);
+    const res = await rsCall("samsung_flash", n < 0 ? "" : p.id, n < 0);
     if (!res.ok || !rsRuns.samsung.ended) rsStep({ id: "samsung", end: "failed", stage: "untouched", text: res.error || "The flash stopped unexpectedly.", next: res.ok ? "" : "Nothing on the phone was changed." });
     rsEl("rsWarn").textContent = "";
     rsBusy = false;
