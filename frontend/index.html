@@ -20,7 +20,7 @@
     --fg-muted: #95a1b1;
     --r: 7px;
     --r-card: 12px;
-    --coil: 0.10;
+    --coil: 0.17;
     --blue: #2f72e4;
     --blue-hover: #3d82f6;
     --green: #22c55e;
@@ -221,7 +221,7 @@
   body.mode-light {
     --bg-app: #edf1f6;
     --bg-base: #f8fafc;
-    --coil: 0.16;
+    --coil: 0.2;
     --bg-bar: #ffffff;
     --bg-card: #ffffff;
     --bg-chip: #eef1f6;
@@ -457,20 +457,9 @@
   }
   .page.active { display: flex; flex-direction: column; gap: 10px; }
 
-  /* The coil of a wireless charger, faintly, in the accent colour */
-  .workspace::before {
-    content: "";
-    position: absolute;
-    right: -190px;
-    bottom: -210px;
-    width: 720px;
-    height: 720px;
-    background: var(--accent-bat);
-    opacity: var(--coil);
-    mask: repeating-radial-gradient(circle, transparent 0 9px, #000 10px 11px, transparent 12px 16px), radial-gradient(circle, transparent 0 92px, #000 93px 340px, transparent 350px);
-    mask-composite: intersect;
-    pointer-events: none;
-  }
+  /* The chosen background design, faintly, in the accent colour (backdrops.js) */
+  #backdrop { position: absolute; inset: 0; color: var(--accent-bat); pointer-events: none; mask: linear-gradient(112deg, rgba(0, 0, 0, .3), #000 72%); }
+  #backdrop svg { display: block; width: 100%; height: 100%; opacity: calc(var(--coil) * var(--strong)); }
   .workspace {
     background: radial-gradient(1100px 420px at 18% -12%, color-mix(in srgb, var(--accent-bat) 11%, transparent), transparent 72%);
   }
@@ -862,7 +851,6 @@
   .rs-ios { font-size: 13px; margin-top: 2px; }
   .rs-ios b { font-weight: 600; color: var(--fg-title); }
   .rs-facts { display: flex; gap: 24px; }
-  .rs-facts:empty { display: none; }
   .rs-batt { width: 118px; }
   .rs-batt .rs-k { display: flex; justify-content: space-between; align-items: baseline; }
   .rs-batt .bar-track { height: 8px; margin-top: 6px; }
@@ -1237,7 +1225,7 @@
   .set-row { flex-wrap: wrap; row-gap: 6px; }
   .set-row:not(.set-stack) > div:first-child { flex: 1 1 160px; min-width: 0; }
   .set-row:not(.set-stack) > :last-child:not(:first-child) { margin-left: auto; }
-  .set-row.set-stack { flex-direction: column; align-items: stretch; }
+  .set-row.set-stack { flex-flow: column nowrap; align-items: stretch; }
   .set-title { font-size: 12.5px; font-weight: 600; color: var(--fg-title); }
   .set-desc { font-size: 11px; color: var(--fg-muted); margin-top: 2px; }
 
@@ -1271,6 +1259,12 @@
   .font-step { display: flex; align-items: center; gap: 6px; }
   .font-step .btn { min-width: 38px; font-weight: 600; }
   .font-now { min-width: 46px; text-align: center; font-weight: 700; color: var(--fg-title); font-variant-numeric: tabular-nums; }
+  .bd-picks { display: grid; grid-template-columns: repeat(auto-fill, minmax(104px, 1fr)); gap: 8px; }
+  .bd-pick { padding: 0 0 6px; border: 1px solid var(--border); border-radius: var(--r); background: var(--bg-input); color: var(--fg-body); font: inherit; font-size: 11.5px; overflow: hidden; cursor: pointer; }
+  .bd-pick:hover { border-color: var(--fg-muted); }
+  .bd-pick.active { border-color: var(--blue); box-shadow: 0 0 0 1px var(--blue); color: var(--fg-title); font-weight: 600; }
+  .bd-view { display: block; height: 58px; margin-bottom: 5px; color: var(--accent-bat); background: var(--bg-app); }
+  .bd-view svg { display: block; width: 100%; height: 100%; --wide: 1.9; opacity: min(1, calc(.85 * var(--strong))); }
   .size-picks { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 6px; }
   .size-pick, .font-pick {
     display: flex; flex-direction: column; align-items: center; justify-content: flex-end; gap: 2px;
@@ -1729,6 +1723,7 @@
 
   <!-- WORKSPACE -->
   <main class="workspace">
+    <div id="backdrop"></div>
     <!-- OVERVIEW TAB -->
     <section id="page-overview" class="page active">
       <div class="card hero-card">
@@ -2076,11 +2071,8 @@
           </label>
         </div>
         <div class="rs-row">
-          <div class="btn-group" style="gap:12px">
-            <div id="rsIosNote" class="rs-note" style="margin:0"></div>
-            <button id="rsGetBtn" class="btn" onclick="rsDownload()">Download only</button>
-          </div>
-          <div id="rsFacts" class="rs-facts"></div>
+          <div id="rsIosNote" class="rs-note" style="margin:0"></div>
+          <button id="rsGetBtn" class="btn" onclick="rsDownload()">Download only</button>
         </div>
         </div>
       </div>
@@ -2349,6 +2341,10 @@
               <button id="thSlate" class="th-btn" onclick="saveSet('accent_theme', 'slate')"><span class="th-dot" style="background:#cbd5e1"></span>Slate</button>
             </div>
           </div>
+          <div class="set-row set-stack">
+            <div><div class="set-title">Background</div><div class="set-desc">The design behind every page, in your accent color</div></div>
+            <div id="backdropGroup" class="bd-picks"></div>
+          </div>
         </div>
 
         <div class="card">
@@ -2438,6 +2434,7 @@
 </div>
 
 <script src="phones.js"></script>
+<script src="backdrops.js"></script>
 <script>
   let activeTab = "overview";
   let qrStarted = false;
@@ -2938,6 +2935,7 @@
 
   function switchTab(tab) {
     if (tab === "guide") drawGallery();
+    if (tab === "settings") drawBackdropPicks();
     const prevTab = activeTab;
     // A question left open would block every click, unseen
     if (tab !== prevTab) document.querySelectorAll("dialog[open]").forEach(d => d.close());
@@ -3105,6 +3103,7 @@
     if (key === "font_scale") markFontScale(val);
     if (key === "color_mode") applyColorMode(val);
     if (key === "accent_theme") applyTheme(val);
+    if (key === "background") applyBackdrop(val);
     pyCall("update_setting", key, val);
   }
 
@@ -3278,8 +3277,8 @@
     return [
       !p.imei && rsPhones.length > 1 && p.serial_end ? ["Serial ends in", p.serial_end]
         : ["IMEI", p.imei || (p.mode === "normal" ? "Not available" : "Not readable in this mode")],
-      p.battery !== null && ["Battery", p.battery],
       ["Find My", p.find_my === null ? "Not known" : p.find_my ? "On" : "Off", p.find_my],
+      p.battery !== null && ["Battery", p.battery],
     ].filter(Boolean).map(([k, v, warn]) => k === "Battery" ? rsBattery(v)
       : `<div><div class="rs-k">${k}</div><div class="rs-v${warn ? " warn" : ""}">${escHtml(v)}</div></div>`).join("");
   }
@@ -3296,7 +3295,7 @@
     return `<${tag} class="rs-phone">`
       + (many ? `<input type="checkbox" value="${id}"${rsPicked.has(p.id) ? " checked" : ""} onchange="rsPick(this)">` : "")
       + `${pic}<div class="rs-id"><div class="rs-name">${escHtml(p.name || "Unknown iPhone")}${mode ? `<span class="val-pill warn">${mode}</span>` : ""}</div><div class="rs-ios">${ios}</div></div>`
-      + (many ? `<div class="rs-facts">${rsFacts(p)}</div>` : "")
+      + `<div class="rs-facts">${rsFacts(p)}</div>`
       + (p.mode === "recovery" ? `<button class="btn" onclick="rsExit('${id}')">Exit recovery</button>` : "")
       + `</${tag}>`;
   }
@@ -3314,9 +3313,7 @@
     rsEl("rsPhones").innerHTML = rsPhones.map(rsRow).join("");
     rsDfuGuess();
     rsShow("rsPhoneCard", any && !rsBusy);
-    // One phone has its details at the bottom of the card, several have them behind each name
     const usable = rsPhones.some(p => !p.error);
-    rsEl("rsFacts").innerHTML = usable && rsPhones.length === 1 ? rsFacts(rsPhones[0]) : "";
     rsShow("rsFlashCard", usable);
     rsShow("rsStartBtn", usable);
     rsShow("rsEmpty", !any && !rsBusy && !smPhones.length && !smOpen);
@@ -3987,6 +3984,7 @@
     liveTempUnit = s.temp_unit === "F" ? "F" : "C";
     showLiveTemp();
     applyTheme(s.accent_theme);
+    applyBackdrop(s.background);
     applyColorMode(s.color_mode);
     const repoEl = document.getElementById("setUpdateRepo");
     if (repoEl && document.activeElement !== repoEl) repoEl.value = s.update_repo || "";

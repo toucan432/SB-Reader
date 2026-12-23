@@ -18,6 +18,9 @@ pub struct Settings {
     pub color_mode: String,
     #[serde(default = "default_theme")]
     pub accent_theme: String,
+    /// The design behind the pages; see BACKGROUNDS.
+    #[serde(default = "default_background")]
+    pub background: String,
     #[serde(default = "default_projects_dir_string")]
     pub projects_dir: String,
     #[serde(default = "default_update_repo")]
@@ -43,6 +46,13 @@ pub const FONT_SCALES: [u32; 5] = [90, 100, 110, 120, 130];
 /// Interface font keys offered in Settings. The frontend maps each key to a
 /// CSS font stack that falls back to an installed font.
 pub const FONT_FAMILIES: [&str; 5] = ["segoe", "inter", "cascadia", "consolas", "jetbrains"];
+
+/// The designs in frontend/backdrops.js
+pub const BACKGROUNDS: [&str; 10] = ["coil", "circuit", "blueprint", "waves", "heat", "solder", "screws", "batteries", "glow", "plain"];
+
+fn default_background() -> String {
+    "coil".to_string()
+}
 
 fn default_font_scale() -> u32 {
     100
@@ -95,6 +105,7 @@ impl Default for Settings {
             temp_unit: default_temp_unit(),
             color_mode: default_color_mode(),
             accent_theme: default_theme(),
+            background: default_background(),
             projects_dir: default_projects_dir_string(),
             update_repo: default_update_repo(),
             auto_check_updates: true,
@@ -187,6 +198,9 @@ pub fn load_settings() -> (Settings, Option<String>) {
     if !FONT_FAMILIES.contains(&s.font_family.as_str()) {
         s.font_family = default_font_family();
     }
+    if !BACKGROUNDS.contains(&s.background.as_str()) {
+        s.background = default_background();
+    }
 
     let valid_themes = [
         "emerald", "teal", "cyan", "blue", "indigo", "purple", "fuchsia", "rose", "crimson",
@@ -236,6 +250,7 @@ mod tests {
         let s: Settings = serde_json::from_str(raw).unwrap();
         assert_eq!(s.font_scale, 100);
         assert_eq!(s.font_family, "segoe");
+        assert_eq!(s.background, "coil");
         assert_eq!(s.temp_unit, "F");
         assert_eq!(s.update_repo, DEFAULT_UPDATE_REPO);
         assert_eq!(s.shop_name, "");
@@ -287,6 +302,15 @@ mod tests {
         let (s, _) = parse_settings("\u{feff}{\"temp_unit\": \"F\", \"font_scale\": 120}");
         assert_eq!(s.temp_unit, "F");
         assert_eq!(s.font_scale, 120);
+    }
+
+    #[test]
+    fn every_background_on_the_page_can_be_saved() {
+        let page = include_str!("../../frontend/backdrops.js");
+        for b in BACKGROUNDS {
+            assert!(page.contains(&format!("    {b}: [\"")), "{b} has no drawing");
+        }
+        assert_eq!(page.matches(": [\"").count(), BACKGROUNDS.len(), "a drawing cannot be saved");
     }
 
     #[test]

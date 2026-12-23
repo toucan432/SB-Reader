@@ -407,6 +407,7 @@ fn settings_payload(s: &Settings, fast: bool) -> Value {
         "temp_unit": s.temp_unit,
         "color_mode": s.color_mode,
         "accent_theme": s.accent_theme,
+        "background": s.background,
         "projects_dir": s.projects_dir,
         "update_repo": s.update_repo,
         "auto_check_updates": s.auto_check_updates,
@@ -1555,6 +1556,13 @@ fn update_setting(app: AppHandle, state: State<'_, AppState>, key: String, value
             "accent_theme" => {
                 if let Some(s) = value.as_str() {
                     st.settings.accent_theme = s.to_string();
+                }
+            }
+            "background" => {
+                if let Some(s) = value.as_str() {
+                    if settings::BACKGROUNDS.contains(&s) {
+                        st.settings.background = s.to_string();
+                    }
                 }
             }
             "update_repo" => {
