@@ -91,27 +91,31 @@ fn phones() -> Vec<Phone> {
 }
 
 fn read_phone(sock: &AdbSocketClient, id: &str) -> Option<Phone> {
-    const ASK: &str = "for p in ro.product.manufacturer ro.product.model ro.csc.sales_code ro.build.PDA ro.build.version.release; do getprop $p; done; dumpsys battery | grep -m1 '^ *level:'; settings get global device_name; getprop ril.product_code";
+    // Every answer has its own label, so an empty one or a stray message never lands in another's place.
+    // grep reads to the end: when it stops early, dumpsys writes an error among the answers.
+    const ASK: &str = "for p in ro.product.manufacturer ro.product.model ro.csc.sales_code ro.build.PDA ro.build.version.release ril.product_code; do echo \"$p=$(getprop $p)\"; done; dumpsys battery 2>/dev/null | grep '^ *level:'; echo \"device_name=$(settings get global device_name 2>/dev/null)\"";
     phone_from(id, &sock.shell(id, ASK, 6000).ok()?)
 }
 
 fn phone_from(id: &str, answer: &str) -> Option<Phone> {
-    let line: Vec<&str> = answer.lines().map(str::trim).collect();
-    let at = |n: usize| line.get(n).copied().unwrap_or("").to_string();
-    if !at(0).eq_ignore_ascii_case("samsung") {
+    let at = |key: &str| {
+        let found = answer.lines().find_map(|l| l.trim().strip_prefix(key)?.strip_prefix(['=', ':']));
+        found.unwrap_or("").trim().to_string()
+    };
+    if !at("ro.product.manufacturer").eq_ignore_ascii_case("samsung") {
         return None;
     }
-    let given = at(6);
+    let (model, given) = (at("ro.product.model"), at("device_name"));
     Some(Phone {
         id: id.into(),
-        name: if given.is_empty() || given == "null" { at(1) } else { given },
-        color: crate::models::samsung_color(&at(1), &at(7)),
+        name: if given.is_empty() || given == "null" { model.clone() } else { given },
+        color: crate::models::samsung_color(&model, &at("ril.product_code")),
         tail: crate::models::serial_tail(id),
-        model: at(1),
-        region: at(2),
-        version: at(3),
-        android: at(4),
-        battery: at(5).split(':').nth(1).and_then(|b| b.trim().parse().ok()),
+        model,
+        region: at("ro.csc.sales_code"),
+        version: at("ro.build.PDA"),
+        android: at("ro.build.version.release"),
+        battery: at("level").parse().ok(),
     })
 }
 
@@ -648,7 +652,8 @@ mod tests {
 
     #[test]
     fn reads_only_samsung_phones_and_knows_what_is_missing() {
-        let p = phone_from("X1", "samsung\nSM-G990W\nBMC\nG990WVLSQIZK2\n16\n  level: 88\nGalaxy S21 FE 5G\n").unwrap();
+        let start = "ro.product.manufacturer=samsung\nro.product.model=SM-G990W\nro.csc.sales_code=BMC\nro.build.PDA=G990WVLSQIZK2\nro.build.version.release=16\nril.product_code=\n";
+        let p = phone_from("X1", &format!("{start}  level: 88\ndevice_name=Galaxy S21 FE 5G\n")).unwrap();
         assert_eq!((p.model.as_str(), p.region.as_str(), p.battery), ("SM-G990W", "BMC", Some(88)));
         assert_eq!(p.name, "Galaxy S21 FE 5G");
         assert_eq!(p.problem(), None);
@@ -656,7 +661,12 @@ mod tests {
         assert!(Phone { battery: None, ..p.clone() }.problem().is_some());
         assert!(Phone { region: String::new(), ..p.clone() }.problem().is_some());
         assert!(Phone { model: "SM-G990W/../x".into(), ..p }.problem().is_some());
-        assert!(phone_from("X2", "Google\nPixel 7\n\n\n16\n").is_none());
+        // A message from the phone in between, or no battery level, never ends up as the name
+        let p = phone_from("X1", &format!("{start}  level: 88\nFailed to write while dumping service battery: Broken pipe\r\ndevice_name=Bench = 3\r\n")).unwrap();
+        assert_eq!((p.name.as_str(), p.battery), ("Bench = 3", Some(88)));
+        let p = phone_from("X1", &format!("{start}device_name=null\n")).unwrap();
+        assert_eq!((p.name.as_str(), p.battery), ("SM-G990W", None));
+        assert!(phone_from("X2", "ro.product.manufacturer=Google\nro.product.model=Pixel 7\n").is_none());
         assert!(phone_from("X3", "").is_none());
     }
 

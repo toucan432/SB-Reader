@@ -862,6 +862,16 @@
   .rs-ios { font-size: 13px; margin-top: 2px; }
   .rs-ios b { font-weight: 600; color: var(--fg-title); }
   .rs-facts { display: flex; gap: 24px; }
+  .rs-facts:empty { display: none; }
+  .rs-batt { width: 118px; }
+  .rs-batt .rs-k { display: flex; justify-content: space-between; align-items: baseline; }
+  .rs-batt .bar-track { height: 8px; margin-top: 6px; }
+  .rs-batt .rs-v { line-height: 1; }
+  .rs-facts + .rs-start { margin-left: 10px; }
+  .rs-top { display: flex; align-items: center; gap: 24px; }
+  .rs-top > #rsPhones { flex: 1; min-width: 0; }
+  .rs-top .rs-start { flex-shrink: 0; }
+  #rsFlashCard { margin-top: 14px; }
   .rs-k { font-size: 11px; color: var(--fg-muted); }
   .rs-v { font-size: 13px; font-weight: 600; color: var(--fg-title); }
   .rs-v.warn { color: var(--amber); }
@@ -2004,7 +2014,6 @@
       <div class="page-head">
         <div class="page-title">Flash</div>
         <span class="btn-group">
-          <button id="rsDeadBtn" class="btn" style="display:none" onclick="rsDead()">iPhone does not start?</button>
           <button id="rsAppleBtn" class="btn" title="For when Windows stops seeing iPhones. Nothing on the iPhone is changed." onclick="appleReset()">Reset Apple services</button>
           <button id="rsCheckBtn" class="btn" onclick="rsCheck()">Check again</button>
         </span>
@@ -2047,10 +2056,12 @@
         <div id="rsEmptyNote" class="rs-note"></div>
       </div>
       <div id="rsPhoneCard" class="card" style="display:none">
-        <div id="rsPhones"></div>
+        <div class="rs-top">
+          <div id="rsPhones"></div>
+          <button id="rsStartBtn" class="btn btn-primary rs-start" onclick="rsStart()">Start Flash</button>
+        </div>
         <div id="rsPhoneNote" class="rs-note"></div>
-      </div>
-      <div id="rsFlashCard" class="card" style="display:none">
+        <div id="rsFlashCard" style="display:none">
         <div id="rsBlock" class="rs-box"></div>
         <div class="rs-choices">
           <label class="rs-choice">
@@ -2065,11 +2076,12 @@
           </label>
         </div>
         <div class="rs-row">
-          <div id="rsIosNote" class="rs-note" style="margin:0"></div>
-          <div class="btn-group">
+          <div class="btn-group" style="gap:12px">
+            <div id="rsIosNote" class="rs-note" style="margin:0"></div>
             <button id="rsGetBtn" class="btn" onclick="rsDownload()">Download only</button>
-            <button id="rsStartBtn" class="btn btn-primary rs-start" onclick="rsStart()">Start Flash</button>
           </div>
+          <div id="rsFacts" class="rs-facts"></div>
+        </div>
         </div>
       </div>
       <div id="rsDfuCard" class="card rs-steps" style="display:none">
@@ -3166,7 +3178,7 @@
   // rsRuns holds the progress cards. Both go by the phone's id.
   let rsPhones = [], rsMax = 1, rsReleases = {}, rsRuns = {}, rsAsked = [];
   let rsBusy = false, rsLoading = false, rsKey = null, rsMode = "", rsDfuTimer = null;
-  let rsDfuOpen = false, rsLeft = 0;  // steps opened by hand; when a phone was sent out of recovery
+  let rsLeft = 0;  // when a phone was sent out of recovery
   const rsPicked = new Set();
   const rsImei = {};  // for when a phone is in recovery mode and no longer says it
   const rsEl = (id) => document.getElementById(id);
@@ -3187,6 +3199,9 @@
       return { ok: false, error: String(e) };
     }
   }
+
+  // The battery as a bar, amber when it is low and red when it is nearly empty
+  const rsBattery = (v) => `<div class="rs-batt"><div class="rs-k">Battery<span class="rs-v">${+v}%</span></div><div class="bar-track"><div class="bar-fill ${v < 15 ? "bat-bad" : v < 30 ? "bat-warn" : "bat-ok"}" style="width:${+v}%"></div></div></div>`;
 
   // The phones a click on Start Flash is about. A single phone needs no tick.
   function rsChosen() {
@@ -3259,6 +3274,16 @@
     rsNote("rsIosNote", `${names(missing)} is downloaded from Apple first: ${rsGb(size)}` + (free === null ? "." : `, ${rsGb(free)} free on this PC.`));
   }
 
+  function rsFacts(p) {
+    return [
+      !p.imei && rsPhones.length > 1 && p.serial_end ? ["Serial ends in", p.serial_end]
+        : ["IMEI", p.imei || (p.mode === "normal" ? "Not available" : "Not readable in this mode")],
+      p.battery !== null && ["Battery", p.battery],
+      ["Find My", p.find_my === null ? "Not known" : p.find_my ? "On" : "Off", p.find_my],
+    ].filter(Boolean).map(([k, v, warn]) => k === "Battery" ? rsBattery(v)
+      : `<div><div class="rs-k">${k}</div><div class="rs-v${warn ? " warn" : ""}">${escHtml(v)}</div></div>`).join("");
+  }
+
   function rsRow(p) {
     const pic = phonePic(p.name || "iPhone", lookOf(p.serial_end, p.ios && "iOS " + p.ios)), many = rsPhones.length > 1;
     if (p.error) return `<div class="rs-phone">${pic}<div class="rs-id"><div class="rs-name">iPhone</div><div class="rs-ios">${escHtml(p.error)}</div></div></div>`;
@@ -3267,18 +3292,11 @@
     const ios = !next ? now
       : p.ios === r.version ? `<b>${now}</b>, already the newest. A flash installs it again.`
       : now ? `${now} &rarr; <b>iOS ${next}</b>` : `Newest: <b>iOS ${next}</b>`;
-    const facts = [
-      !p.imei && many && p.serial_end ? ["Serial ends in", p.serial_end]
-        : ["IMEI", p.imei || (p.mode === "normal" ? "Not available" : "Not readable in this mode")],
-      p.battery !== null && ["Battery", p.battery + "%", p.battery < 30],
-      ["Find My", p.find_my === null ? "Not known" : p.find_my ? "On" : "Off", p.find_my],
-    ].filter(Boolean).map(([k, v, warn]) =>
-      `<div><div class="rs-k">${k}</div><div class="rs-v${warn ? " warn" : ""}">${escHtml(v)}</div></div>`).join("");
     const id = escHtml(p.id), tag = many ? "label" : "div";
     return `<${tag} class="rs-phone">`
       + (many ? `<input type="checkbox" value="${id}"${rsPicked.has(p.id) ? " checked" : ""} onchange="rsPick(this)">` : "")
       + `${pic}<div class="rs-id"><div class="rs-name">${escHtml(p.name || "Unknown iPhone")}${mode ? `<span class="val-pill warn">${mode}</span>` : ""}</div><div class="rs-ios">${ios}</div></div>`
-      + `<div class="rs-facts">${facts}</div>`
+      + (many ? `<div class="rs-facts">${rsFacts(p)}</div>` : "")
       + (p.mode === "recovery" ? `<button class="btn" onclick="rsExit('${id}')">Exit recovery</button>` : "")
       + `</${tag}>`;
   }
@@ -3296,10 +3314,13 @@
     rsEl("rsPhones").innerHTML = rsPhones.map(rsRow).join("");
     rsDfuGuess();
     rsShow("rsPhoneCard", any && !rsBusy);
-    rsShow("rsFlashCard", !rsBusy && rsPhones.some(p => !p.error));
+    // One phone has its details at the bottom of the card, several have them behind each name
+    const usable = rsPhones.some(p => !p.error);
+    rsEl("rsFacts").innerHTML = usable && rsPhones.length === 1 ? rsFacts(rsPhones[0]) : "";
+    rsShow("rsFlashCard", usable);
+    rsShow("rsStartBtn", usable);
     rsShow("rsEmpty", !any && !rsBusy && !smPhones.length && !smOpen);
     smDraw();
-    rsShow("rsDeadBtn", !rsBusy && rsMode !== "busy");
     if (title) {
       rsEl("rsEmptyTitle").textContent = title;
       rsEl("rsEmptyNote").textContent = text || "";
@@ -3340,7 +3361,7 @@
     [...rsPicked].filter(id => !rsPhones.some(p => p.id === id)).forEach(id => rsPicked.delete(id));
     // A phone that failed and does not show up may need the DFU steps
     const lost = Object.entries(rsRuns).some(([id, r]) => r.broken && !rsPhones.some(p => p.id === id));
-    if (rsPhones.length && !rsDfuTimer) rsShow("rsDfuCard", lost || rsDfuOpen);
+    if (rsPhones.length && !rsDfuTimer) rsShow("rsDfuCard", lost);
     const restarting = Date.now() - rsLeft < 60000;
     if (!rsPhones.length) {
       rsLoading = false;
@@ -3399,7 +3420,6 @@
     // The choice is made, so only the progress stays
     if (flashing) {
       if (rsDfuTimer) rsDfu();
-      rsDfuOpen = false;
       rsShow("rsDfuCard", false);
     }
     rsDraw();
@@ -3658,8 +3678,8 @@
         : r.error ? `${now}. ${escHtml(r.error)}`
         : r.same ? `<b>${now}</b>, already the newest. A flash installs it again.`
         : `${now} &rarr; <b>${escHtml(r.version)}</b>`;
-      const facts = [["Model", p.model], ["Region", p.region], p.battery !== null && ["Battery", p.battery + "%"]].filter(Boolean)
-        .map(([k, v]) => `<div><div class="rs-k">${k}</div><div class="rs-v">${escHtml(v)}</div></div>`).join("");
+      const facts = [["Model", p.model], ["Region", p.region], p.battery !== null && ["Battery", p.battery]].filter(Boolean)
+        .map(([k, v]) => k === "Battery" ? rsBattery(v) : `<div><div class="rs-k">${k}</div><div class="rs-v">${escHtml(v)}</div></div>`).join("");
       const ready = !p.block && r && !r.error && !smOpen;
       return `<div class="rs-phone">${phonePic(smName(p), lookOf(p.tail, "Android " + p.android, p.color))}<div class="rs-id"><div class="rs-name">${escHtml(p.name)}</div><div class="rs-ios">${line}</div></div>`
         + `<div class="rs-facts">${facts}</div><button class="btn btn-primary rs-start"${ready ? "" : " disabled"} onclick="smFlash(${n})">Start Flash</button></div>`;
@@ -3721,16 +3741,6 @@
     if (res.ok) rsLeft = Date.now();
     if (res.ok) rsNote("rsPhoneNote", "The iPhone is restarting. " + RS_LEFT, "ok");
     else rsNote("rsPhoneNote", res.error, "err");
-  }
-
-  function rsDead() {
-    rsDfuOpen = true;
-    rsDfuChosen = false;
-    rsShow("rsDfuKinds", false);
-    rsEl("rsDfuOther").style.display = "";
-    rsDfuGuess();
-    rsShow("rsDfuCard", true);
-    rsEl("rsDfuCard").scrollIntoView({ block: "end" });
   }
 
   // Older iPhones have other buttons for DFU mode
@@ -3809,10 +3819,7 @@
       rsCall("restore_mode").then(res => {
         if (timer !== rsDfuTimer || !res.ok) return;
         const now = res.data.dfu;
-        if (before && now.some(id => !before.includes(id))) {
-          rsDfuOpen = false;
-          return finish("The iPhone is in DFU mode. Let go of the buttons.", "ok");
-        }
+        if (before && now.some(id => !before.includes(id))) return finish("The iPhone is in DFU mode. Let go of the buttons.", "ok");
         before = before ? before.filter(id => now.includes(id)) : now;
       });
     };
