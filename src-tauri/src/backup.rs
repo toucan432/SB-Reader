@@ -107,6 +107,11 @@ pub fn check() -> Result<Value, String> {
     Ok(json!({ "phones": phones, "backups": saved, "folder": root, "free": firmware::free_space(&root) }))
 }
 
+/// When this iPhone was last backed up here
+pub fn last(udid: &str) -> Option<String> {
+    is_id(udid).then(|| note(&folder().ok()?.join(udid))).flatten().map(|n| n.date)
+}
+
 pub fn open_folder() -> Result<(), String> {
     let dir = folder()?;
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;

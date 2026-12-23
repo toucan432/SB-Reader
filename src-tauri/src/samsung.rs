@@ -37,6 +37,8 @@ pub struct Phone {
     version: String,
     android: String,
     battery: Option<i64>,
+    color: Option<&'static str>,
+    tail: String,
 }
 
 impl Phone {
@@ -88,7 +90,7 @@ fn phones() -> Vec<Phone> {
 }
 
 fn read_phone(sock: &AdbSocketClient, id: &str) -> Option<Phone> {
-    const ASK: &str = "for p in ro.product.manufacturer ro.product.model ro.csc.sales_code ro.build.PDA ro.build.version.release; do getprop $p; done; dumpsys battery | grep -m1 '^ *level:'; settings get global device_name";
+    const ASK: &str = "for p in ro.product.manufacturer ro.product.model ro.csc.sales_code ro.build.PDA ro.build.version.release; do getprop $p; done; dumpsys battery | grep -m1 '^ *level:'; settings get global device_name; getprop ril.product_code";
     phone_from(id, &sock.shell(id, ASK, 6000).ok()?)
 }
 
@@ -102,6 +104,8 @@ fn phone_from(id: &str, answer: &str) -> Option<Phone> {
     Some(Phone {
         id: id.into(),
         name: if given.is_empty() || given == "null" { at(1) } else { given },
+        color: crate::models::samsung_color(&at(1), &at(7)),
+        tail: crate::models::serial_tail(id),
         model: at(1),
         region: at(2),
         version: at(3),
@@ -128,6 +132,7 @@ pub fn check() -> Result<Value, String> {
         .map(|p| {
             let mut v = json!(p);
             v["block"] = json!(p.problem());
+            v["title"] = json!(crate::models::resolve_marketing_name(Some(&p.model), None, None));
             v
         })
         .collect();

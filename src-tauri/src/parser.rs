@@ -26,6 +26,12 @@ pub struct Telemetry {
     pub security_patch: Option<String>,
     pub ram_total_gb: Option<String>,
     pub screen_model: Option<String>,
+    /// The body, as a plain name
+    pub color: Option<String>,
+    /// iPhones only
+    pub find_my: Option<bool>,
+    /// When this iPhone was last backed up on this PC
+    pub last_backup: Option<String>,
 
     pub battery_asoc: Option<i64>,
     pub battery_cycles: Option<f64>,
@@ -508,6 +514,10 @@ pub fn parse_fast_adb_dump(
         "android".to_string()
     };
 
+    let prop = |k: &str| props.get(k).map(String::as_str).unwrap_or("");
+    t.color = crate::models::samsung_color(prop("ro.product.model"), prop("ril.product_code"))
+        .or_else(|| crate::models::pixel_color(prop("ro.boot.hardware.color")))
+        .map(String::from);
     t.model_number = model.clone();
     t.device_codename = codename.clone();
     t.marketing_name = resolve_marketing_name(

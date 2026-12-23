@@ -584,7 +584,7 @@ fn build_overview_payload(phone_name: &str, t: &Telemetry, temp_unit: &str) -> V
         b_stat.to_string()
     };
 
-    json!({
+    let mut all = json!({
         // A bug report file must not be mixed with the connected phone's live readings
         "from_file": t.scan_mode == "Local Archive",
         // At its setup screens a phone gives health and cycles, nothing live
@@ -625,7 +625,14 @@ fn build_overview_payload(phone_name: &str, t: &Telemetry, temp_unit: &str) -> V
         "kv_screen": t.screen_model.as_deref().unwrap_or(hw),
         "kv_result": r_txt,
         "result_cls": r_cls,
-    })
+    });
+    // For the picture and the chips beside it
+    all["device_name"] = json!(model);
+    all["color"] = json!(t.color);
+    all["find_my"] = json!(t.find_my);
+    all["last_backup"] = json!(t.last_backup);
+    all["tail"] = json!(t.meid_or_serial.as_deref().map(models::serial_tail));
+    all
 }
 
 /// `adb_serial` is empty for a bug report file. `key` is the phone's `phone_key`.

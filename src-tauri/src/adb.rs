@@ -577,7 +577,7 @@ pub fn scan_device_fast_adb(
     let shell_cmd = concat!(
         "for p in ro.product.manufacturer ro.boot.em.model ro.product.model ro.product.device ",
         "ro.config.marketing_name ro.build.PDA ro.build.display.id ro.build.id ro.serialno ",
-        "ro.build.version.release ro.build.version.security_patch ro.build.version.oneui; do ",
+        "ro.build.version.release ro.build.version.security_patch ro.build.version.oneui ril.product_code ro.boot.hardware.color; do ",
         "v=$(getprop $p 2>/dev/null); [ -n \"$v\" ] && echo \"[$p]: [$v]\"; done; ",
         "grep -m1 MemTotal /proc/meminfo 2>/dev/null; ",
         "dumpsys battery 2>/dev/null; ",

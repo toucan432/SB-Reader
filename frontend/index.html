@@ -531,13 +531,13 @@
   .hero-mid {
     display: flex;
     flex-direction: column;
-    gap: 5px;
+    gap: 9px;
     flex: 1;
-    min-width: 180px;
+    min-width: 280px;
   }
 
   .device-title {
-    font-size: 18px;
+    font-size: 21px;
     font-weight: 700;
     color: var(--fg-title);
     white-space: nowrap;
@@ -815,8 +815,27 @@
   .link-btn { background: none; border: 0; padding: 0; font: inherit; color: var(--blue); text-decoration: underline; cursor: pointer; }
   .phone-pic { display: block; width: 62px; height: 84px; flex-shrink: 0; filter: drop-shadow(0 3px 5px rgba(0,0,0,.35)); }
   .hero-pic:empty { display: none; }
-  .hero-pic { order: -1; }
-  .hero-pic .phone-pic { width: 74px; height: 100px; }
+  .hero-pic .phone-pic { width: 103px; height: 140px; }
+  .hero-card { background: radial-gradient(520px 260px at 90px 50%, color-mix(in srgb, var(--glow, transparent) 30%, transparent), transparent 75%), var(--bg-card); }
+  .hero-sub { display: flex; align-items: center; gap: 12px; font-size: 13px; min-height: 22px; }
+  .hero-color { display: flex; align-items: center; gap: 7px; cursor: pointer; }
+  .swatch { width: 14px; height: 14px; border-radius: 50%; background: var(--glow, var(--bg-hover)); box-shadow: 0 0 0 1px var(--border), inset 0 1px 1px rgba(255, 255, 255, 0.35); }
+  .hero-color select { appearance: none; background: none; border: 0; color: var(--fg-title); font: inherit; font-weight: 600; cursor: pointer; }
+  .hero-color select option { background: var(--bg-card); }
+  .hero-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+  .chip { display: flex; align-items: baseline; gap: 6px; padding: 4px 10px; border-radius: 999px; background: var(--bg-chip); font-size: 12.5px; white-space: nowrap; }
+  .chip small { font-size: 11.5px; color: var(--fg-muted); }
+  .chip b { font-weight: 600; color: var(--fg-title); }
+  .chip.warn b { color: var(--amber); }
+  .ring { position: relative; width: 138px; height: 138px; flex-shrink: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 5px; }
+  .ring svg { position: absolute; inset: 0; transform: rotate(-90deg); }
+  .ring circle { fill: none; stroke-width: 9; }
+  .ring-bg { stroke: var(--track-bg); }
+  .ring-fill { stroke: var(--fg-muted); stroke-linecap: round; stroke-dasharray: 0 100; transition: stroke-dasharray 0.6s cubic-bezier(0.22, 1, 0.36, 1); }
+  .ring-fill.none { opacity: 0; }
+  .ring .grade-pill { background: none; border: 0; padding: 0; font-size: 11.5px; font-weight: 600; letter-spacing: 0; }
+  .bar-pair { display: grid; grid-template-columns: 1.4fr 1fr; gap: 10px; }
+  @media (prefers-reduced-motion: reduce) { * { animation-duration: 0.01ms !important; transition: none !important; } }
   .rs-id { flex: 1; min-width: 0; }
   .rs-name { font-size: 17px; font-weight: 700; color: var(--fg-title); }
   .rs-name .val-pill { font-size: 11.5px; margin-left: 6px; vertical-align: 2px; }
@@ -1682,14 +1701,20 @@
     <!-- OVERVIEW TAB -->
     <section id="page-overview" class="page active">
       <div class="card hero-card">
-        <div class="hero-left">
-          <div id="healthBig" class="health-num">-</div>
-          <div id="gradePill" class="grade-pill">Battery Health</div>
-        </div>
-        <div class="v-sep"></div>
         <div id="heroPic" class="hero-pic"></div>
         <div class="hero-mid">
           <div id="deviceTitle" class="device-title">No Phone Connected</div>
+          <div class="hero-sub">
+            <label id="heroColor" class="hero-color" hidden><span class="swatch"></span><select id="heroColorPick" aria-label="Color of the phone" onchange="pickColor(this.value)"></select></label>
+            <span id="heroOs"></span>
+          </div>
+          <div class="hero-chips">
+            <span class="chip"><small>Status</small><b id="chipStatus">-</b></span>
+            <span class="chip"><small>Temp</small><b id="chipTemp">-</b></span>
+            <span class="chip"><small>Voltage</small><b id="chipVolt">-</b></span>
+            <span id="chipFind" class="chip" hidden><small>Find My</small><b></b></span>
+            <span id="chipBackup" class="chip" hidden><small>Last backup</small><b></b></span>
+          </div>
           <div class="label-row">
             <span>Label:</span>
             <input id="labelInput" class="input-flat label-input" type="text" value="" autocomplete="off" oninput="pyCall('set_label', this.value)">
@@ -1697,16 +1722,16 @@
             <button id="ovPdfBtn" class="btn btn-primary" onclick="savePdfReport(this, false)" disabled>Save PDF</button>
           </div>
         </div>
-        <div class="hero-metrics">
-          <div class="hm-item"><span class="hm-k">SOH</span><span id="chipSoh" class="hm-v">-</span></div>
-          <div class="hm-item"><span class="hm-k">Temp</span><span id="chipTemp" class="hm-v">-</span></div>
-          <div class="hm-item"><span class="hm-k">Voltage</span><span id="chipVolt" class="hm-v">-</span></div>
-          <div class="hm-item"><span class="hm-k">Status</span><span id="chipStatus" class="hm-v">-</span></div>
+        <div class="ring">
+          <svg viewBox="0 0 120 120" aria-hidden="true"><circle class="ring-bg" cx="60" cy="60" r="52"/><circle id="ringFill" class="ring-fill" cx="60" cy="60" r="52" pathLength="100"/></svg>
+          <div id="healthBig" class="health-num">-</div>
+          <div id="gradePill" class="grade-pill">Battery Health</div>
         </div>
       </div>
 
       <div id="ovNote" class="ov-note" role="status" hidden></div>
 
+      <div class="bar-pair">
       <div class="card">
         <div class="bar-head">
           <div id="batBarTitle" class="bar-title">Battery Level: -</div>
@@ -1729,9 +1754,9 @@
       <div class="card">
         <div class="bar-head">
           <div id="stBarTitle" class="bar-title">Storage: -</div>
-          <div id="stBarSub" class="bar-sub"></div>
         </div>
         <div class="bar-track"><div id="stBarFill" class="bar-fill storage"></div></div>
+      </div>
       </div>
 
       <div class="table-grid">
@@ -3198,7 +3223,7 @@
   }
 
   function rsRow(p) {
-    const pic = phonePic(p.name || "iPhone"), many = rsPhones.length > 1;
+    const pic = phonePic(p.name || "iPhone", lookOf(p.serial_end, p.ios && "iOS " + p.ios)), many = rsPhones.length > 1;
     if (p.error) return `<div class="rs-phone">${pic}<div class="rs-id"><div class="rs-name">iPhone</div><div class="rs-ios">${escHtml(p.error)}</div></div></div>`;
     const r = rsReleases[p.id], mode = { recovery: "Recovery mode", dfu: "DFU mode" }[p.mode];
     const now = p.ios ? `iOS ${escHtml(p.ios)}` : "", next = r && r.file ? escHtml(r.version) : "";
@@ -3438,6 +3463,7 @@
   // ---------------------------------------------------------------- iPhone backup
   let bkPhones = [], bkSaved = [], bkBusy = false, bkLoading = false, bkEnded = false, bkLooked = 0, bkHalf = 0;
 
+  const bkLook = (p) => lookOf(p.tail, p.ios && "iOS " + p.ios);
   // The serial is only shown when two iPhones cannot be told apart without it
   const bkTwin = (p) => bkPhones.some(o => o !== p && !o.error && o.name === p.name && o.label === p.label);
   const bkLabel = (p) => [p.label && p.label !== "iPhone" ? p.label : "", bkTwin(p) ? "serial ends in " + p.tail : ""].filter(Boolean).join(", ");
@@ -3463,14 +3489,14 @@
 
   function bkDraw(error) {
     const off = bkBusy ? " disabled" : "";
-    const tile = (pic, name, lines, button) => `<div class="bk-tile">${phonePic(pic)}<div class="rs-name">${name}</div>${lines.filter(Boolean).map(l => `<div class="rs-ios">${escHtml(l)}</div>`).join("")}${button}</div>`;
+    const tile = (pic, name, lines, button, look) => `<div class="bk-tile">${phonePic(pic, look)}<div class="rs-name">${name}</div>${lines.filter(Boolean).map(l => `<div class="rs-ios">${escHtml(l)}</div>`).join("")}${button}</div>`;
     rsEl("bkPhones").innerHTML = error ? `<div class="rs-note err">${escHtml(error)}</div>`
       : bkBusy ? `<div class="rs-note">Working. Do not unplug the iPhone.</div>`
       : !bkPhones.length ? `<div class="rs-note">Plug in an iPhone, unlock it and tap Trust.</div>`
       : `<div class="bk-tiles">${bkPhones.map((p, n) => p.error ? tile("iPhone", "iPhone", [p.error], "")
-        : tile(p.name, escHtml(p.name), [bkLabel(p), `iOS ${p.ios || "?"}`], `<button class="btn btn-primary" onclick="bkBackup(${n})">Back up</button>`)).join("")}</div>`;
+        : tile(p.name, escHtml(p.name), [bkLabel(p), `iOS ${p.ios || "?"}`], `<button class="btn btn-primary" onclick="bkBackup(${n})">Back up</button>`, bkLook(p))).join("")}</div>`;
     rsEl("bkList").innerHTML = !bkSaved.length ? `<div class="rs-note">None yet.</div>`
-      : `<div class="bk-tiles">${bkSaved.map((b, n) => tile(b.model, escHtml(b.name) + (b.locked ? '<span class="val-pill">Password</span>' : ""), [`${b.model}, iOS ${b.ios}`, `${b.date}, ${rsGb(b.size)}`], `<button class="btn" onclick="bkDelete(${n})"${off}>Delete</button>`)).join("")}</div>`;
+      : `<div class="bk-tiles">${bkSaved.map((b, n) => tile(b.model, escHtml(b.name) + (b.locked ? '<span class="val-pill">Password</span>' : ""), [`${b.model}, iOS ${b.ios}`, `${b.date}, ${rsGb(b.size)}`], `<button class="btn" onclick="bkDelete(${n})"${off}>Delete</button>`, { os: "iOS " + b.ios })).join("")}</div>`;
     // Keep what was picked while the list is refreshed
     const good = bkPhones.filter(p => !p.error), keep = (id, options) => {
       const box = rsEl(id), was = box.value;
@@ -3493,8 +3519,8 @@
   function bkForm() {
     const p = bkPicked(), same = p.live && p.to && p.id === p.to.id;
     const from = p.live ? bkPhones.find(o => o.id === p.id) : null;
-    rsEl("bkFromPic").innerHTML = phonePic(from ? from.name : p.saved ? p.saved.model : "iPhone");
-    rsEl("bkToPic").innerHTML = phonePic(p.to ? p.to.name : "iPhone");
+    rsEl("bkFromPic").innerHTML = phonePic(from ? from.name : p.saved ? p.saved.model : "iPhone", from ? bkLook(from) : p.saved ? { os: "iOS " + p.saved.ios } : {});
+    rsEl("bkToPic").innerHTML = phonePic(p.to ? p.to.name : "iPhone", p.to ? bkLook(p.to) : {});
     rsShow("bkPassBox", !!p.live || !!(p.saved && p.saved.locked));
     rsEl("bkGo").disabled = bkBusy || !p.to || same || p.to.find_my === true;
     rsNote("bkMoveNote", same ? "Pick two different iPhones, or a backup."
@@ -3539,7 +3565,7 @@
     bkHalf = 0;
     rsEl("bkPass").value = "";
     const put = fn === "backup_put", phone = bkPhones.find(p => p.id === args[0]);
-    rsEl("bkRunPic").innerHTML = phonePic(phone ? phone.name : "iPhone");
+    rsEl("bkRunPic").innerHTML = phonePic(phone ? phone.name : "iPhone", phone ? bkLook(phone) : {});
     rsEl("bkBars").innerHTML = (put && args[2] ? ["Back up the first iPhone", "Put data on the new iPhone"] : [put ? "Put data on iPhone" : "Back up"])
       .map(name => `<div class="bk-bar later"><div><span>${name}</span><span class="bk-num"></span></div><div class="bar-track rs-run-bar"><div class="bar-fill bat-ok"></div></div></div>`).join("");
     bkShow({ text: "Starting" });
@@ -3576,6 +3602,9 @@
   // Samsung phones on the same page. smOpen is a flash that was cut off.
   let smPhones = [], smNewest = {}, smOpen = null, smLooking = false, smLooked = 0;
 
+  // The name can be changed by its owner; the model number cannot
+  const smName = (p) => /Galaxy/.test(p.title || "") ? p.title : p.name;
+
   function smDraw() {
     rsShow("smCard", !rsBusy && (smPhones.length > 0 || !!smOpen));
     const open = smOpen ? `<div class="rs-phone">${phonePic(smOpen.name)}<div class="rs-id"><div class="rs-name">${escHtml(smOpen.name)}<span class="val-pill warn">Not finished</span></div><div class="rs-ios">The last flash was cut off. Plug in the same phone to finish it.</div></div><button class="btn btn-primary rs-start" onclick="smFlash(-1)">Finish flash</button></div>` : "";
@@ -3589,7 +3618,7 @@
       const facts = [["Model", p.model], ["Region", p.region], p.battery !== null && ["Battery", p.battery + "%"]].filter(Boolean)
         .map(([k, v]) => `<div><div class="rs-k">${k}</div><div class="rs-v">${escHtml(v)}</div></div>`).join("");
       const ready = !p.block && r && !r.error && !smOpen;
-      return `<div class="rs-phone">${phonePic(p.name)}<div class="rs-id"><div class="rs-name">${escHtml(p.name)}</div><div class="rs-ios">${line}</div></div>`
+      return `<div class="rs-phone">${phonePic(smName(p), lookOf(p.tail, "Android " + p.android, p.color))}<div class="rs-id"><div class="rs-name">${escHtml(p.name)}</div><div class="rs-ios">${line}</div></div>`
         + `<div class="rs-facts">${facts}</div><button class="btn btn-primary rs-start"${ready ? "" : " disabled"} onclick="smFlash(${n})">Start Flash</button></div>`;
     }).join("");
   }
@@ -3750,11 +3779,51 @@
     }).join("");
   }
 
-  function drawHeroPic(title) {
-    const box = document.getElementById("heroPic"), real = title && title !== "-" && !/No Phone/i.test(title);
-    if (box.dataset.of === (title || "")) return;
-    box.dataset.of = title || "";
-    box.innerHTML = real ? phonePic(title) : "";
+  // The color of each phone, by the end of its serial number: as the phone says it,
+  // or as picked by hand, so every page draws the same one
+  let phoneColors = {}, heroPhone = null;
+  try { phoneColors = JSON.parse(localStorage.getItem("phoneColors")) || {}; } catch {}
+  const colorHex = (name) => (typeof PHONE_COLORS !== "undefined" && Object.hasOwn(PHONE_COLORS, name || "") ? PHONE_COLORS[name] : "");
+  const lookOf = (tail, os, color) => ({ color: (tail && phoneColors[tail]) || color || undefined, os });
+
+  function rememberColor(tail, color) {
+    if (!tail || phoneColors[tail] === color) return;
+    if (color) phoneColors[tail] = color; else delete phoneColors[tail];
+    try { localStorage.setItem("phoneColors", JSON.stringify(phoneColors)); } catch {}
+  }
+
+  function pickColor(name) {
+    if (!heroPhone) return;
+    rememberColor(heroPhone.tail, name || undefined);
+    drawHero(heroPhone);
+  }
+
+  function drawHero(d) {
+    const box = document.getElementById("heroPic"), title = d.device_title;
+    const real = !!title && title !== "-" && !/No Phone/i.test(title) && d.device_name !== undefined;
+    heroPhone = real ? d : null;
+    const os = real && d.kv_os !== "-" ? d.kv_os : "", look = lookOf(d.tail, os, d.color), hex = colorHex(look.color).split(" ")[0];
+    const of = JSON.stringify([real, d.device_name, look]);
+    if (box.dataset.of !== of) {
+      box.dataset.of = of;
+      box.innerHTML = real ? phonePic(d.device_name, look) : phonePic("iPhone 13");
+      box.style.opacity = real ? "" : "0.45";
+    }
+    const card = box.closest(".hero-card");
+    if (hex) card.style.setProperty("--glow", hex); else card.style.removeProperty("--glow");
+    document.getElementById("heroOs").textContent = real ? os : "Plug in a phone to start";
+    document.getElementById("heroColor").hidden = !real || !d.tail;
+    const pick = document.getElementById("heroColorPick");
+    if (!pick.length && typeof PHONE_COLORS !== "undefined") pick.innerHTML = ["", ...Object.keys(PHONE_COLORS)].map(c => `<option value="${c}">${c || "Pick a color"}</option>`).join("");
+    pick.value = hex ? look.color : "";
+    const chip = (id, text, warn) => {
+      const el = document.getElementById(id);
+      el.hidden = !text;
+      el.classList.toggle("warn", !!warn);
+      el.lastElementChild.textContent = text || "";
+    };
+    chip("chipFind", real && typeof d.find_my === "boolean" ? (d.find_my ? "On" : "Off") : "", d.find_my);
+    chip("chipBackup", real ? d.last_backup : "");
   }
   document.getElementById("rsEmptyPic").innerHTML = phonePic("iPhone 13");
 
@@ -4154,8 +4223,11 @@
       gp.className = "grade-pill " + (d.grade_cls || "");
 
       document.getElementById("deviceTitle").textContent = d.device_title;
-    drawHeroPic(d.device_title);
-      document.getElementById("chipSoh").textContent = d.chip_soh;
+    drawHero(d);
+      const health = parseFloat(d.health_big), ring = document.getElementById("ringFill");
+      ring.style.stroke = d.health_color;
+      ring.style.strokeDasharray = `${Math.min(100, Math.max(0, health || 0))} 100`;
+      ring.classList.toggle("none", !(health > 0));
       document.getElementById("chipTemp").textContent = d.chip_temp;
       document.getElementById("chipVolt").textContent = d.chip_volt;
       document.getElementById("chipStatus").textContent = overviewStale ? "Disconnected" : d.chip_status;
@@ -4171,7 +4243,6 @@
       });
 
       document.getElementById("stBarTitle").textContent = d.st_bar_title;
-      document.getElementById("stBarSub").textContent = d.st_bar_sub;
       document.getElementById("stBarFill").style.width = d.st_pct + "%";
 
       const kvSoh = document.getElementById("kvSoh");

@@ -250,6 +250,80 @@ pub fn infer_user_label(phone_name: &str, explicit_input: &str) -> String {
     "Default".to_string()
 }
 
+/// Enough of a serial number to remember a phone by
+pub fn serial_tail(serial: &str) -> String {
+    let all: Vec<char> = serial.trim().chars().collect();
+    all[all.len().saturating_sub(4)..].iter().collect()
+}
+
+/// The body color, from the letters behind the model in Samsung's product code:
+/// SM-G990W + ZA + ABMC is gray. Plain names, which phonePic() in the page knows.
+pub fn samsung_color(model: &str, product_code: &str) -> Option<&'static str> {
+    let letters = product_code.trim().strip_prefix(model.trim()).filter(|_| !model.trim().is_empty())?.get(..2)?;
+    Some(match letters {
+        "ZK" => "Black",
+        "ZA" => "Gray",
+        "ZW" => "White",
+        "ZS" => "Silver",
+        "ZB" => "Blue",
+        "LB" => "Light blue",
+        "DB" | "NB" => "Navy",
+        "ZG" => "Green",
+        "LG" => "Light green",
+        "DG" => "Olive",
+        "LV" | "ZP" => "Lavender",
+        "ZV" => "Violet",
+        "ZI" | "LI" => "Pink",
+        "ZR" => "Red",
+        "DR" => "Burgundy",
+        "ZD" => "Gold",
+        "ZO" => "Orange",
+        "ZY" => "Yellow",
+        "ZE" => "Cream",
+        "ZN" => "Bronze",
+        "ZT" => "Titanium",
+        _ => return None,
+    })
+}
+
+/// Pixels name their color in three letters
+pub fn pixel_color(code: &str) -> Option<&'static str> {
+    Some(match code.trim().to_uppercase().as_str() {
+        "BLK" => "Black",
+        "GRY" => "Gray",
+        "WHT" => "White",
+        "BLU" => "Blue",
+        "GRN" => "Green",
+        "PNK" => "Pink",
+        "ORG" => "Orange",
+        _ => return None,
+    })
+}
+
+/// iPhones up to the 6s and the first SE give the color itself, later ones a number.
+/// Only the numbers that mean the same on every model are used.
+pub fn iphone_color(product_type: &str, enclosure: &str) -> Option<&'static str> {
+    if let Some(hex) = enclosure.trim().strip_prefix('#').filter(|h| h.len() == 6) {
+        let part = |n: usize| hex.get(n..n + 2).and_then(|p| i32::from_str_radix(p, 16).ok());
+        let (r, g, b) = (part(0)?, part(2)?, part(4)?);
+        return Some(match () {
+            _ if r - g > 25 => "Rose gold",
+            _ if r - b > 25 => "Gold",
+            _ if r > 200 => "Silver",
+            _ => "Gray",
+        });
+    }
+    match (enclosure.trim(), product_type) {
+        ("1", _) => Some("Black"),
+        ("2", _) => Some("White"),
+        ("6", _) => Some("Red"),
+        ("7", "iPhone11,8") => Some("Yellow"),
+        ("8", "iPhone11,8") => Some("Coral"),
+        ("9", "iPhone11,8") => Some("Blue"),
+        _ => None,
+    }
+}
+
 pub fn format_storage_tier(total_gb: f64) -> String {
     let tiers = [16.0, 32.0, 64.0, 128.0, 256.0, 512.0, 1024.0, 2048.0];
     for t in tiers {
@@ -298,6 +372,24 @@ mod tests {
         assert_eq!(format_storage_tier(16.0), "16 GB"); // iPhone 6
         assert_eq!(format_storage_tier(24.5), "32 GB");
         assert_eq!(format_storage_tier(110.0), "128 GB");
+    }
+
+    #[test]
+    fn colors_come_from_the_phone_or_not_at_all() {
+        assert_eq!(samsung_color("SM-G990W", "SM-G990WZAABMC"), Some("Gray"));
+        assert_eq!(samsung_color("SM-S911B", "SM-S911BLVDEUB"), Some("Lavender"));
+        for (model, code) in [("SM-G990W", ""), ("", "SM-G990WZAABMC"), ("SM-G990W", "SM-G990W"), ("SM-G990W", "SM-S911BZKDEUB"), ("SM-G990W", "SM-G990W\u{c0c9}\u{c0c9}")] {
+            assert_eq!(samsung_color(model, code), None);
+        }
+        assert_eq!(pixel_color("blk"), Some("Black"));
+        assert_eq!(pixel_color("?"), None);
+        assert_eq!(iphone_color("iPhone8,1", "#e4c1b9"), Some("Rose gold"));
+        assert_eq!(iphone_color("iPhone8,1", "#e1ccb7"), Some("Gold"));
+        assert_eq!(iphone_color("iPhone7,2", "#d7d9d8"), Some("Silver"));
+        assert_eq!(iphone_color("iPhone7,2", "#b4b5b9"), Some("Gray"));
+        assert_eq!(iphone_color("iPhone11,8", "8"), Some("Coral"));
+        assert_eq!(iphone_color("iPhone14,5", "8"), None);
+        assert_eq!(iphone_color("iPhone8,1", "#\u{e9}\u{e9}\u{e9}"), None);
     }
 
     #[test]

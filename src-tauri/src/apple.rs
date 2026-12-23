@@ -486,7 +486,11 @@ pub fn scan(udid: &str) -> Result<Telemetry, String> {
                 Err(_) => Dictionary::new(),
             };
             let battery = read_battery(&mut open_diagnostics(&prov, &mut ld, &pf).await?).await?;
-            Ok(telemetry(&info, &disk, &battery))
+            let mut t = telemetry(&info, &disk, &battery);
+            let find_my = ld.get_value(Some("IsAssociated"), Some("com.apple.fmip")).await;
+            t.find_my = find_my.ok().and_then(|v| v.as_boolean());
+            t.last_backup = crate::backup::last(udid);
+            Ok(t)
         })
     });
     read.map_err(|e| {
@@ -757,6 +761,7 @@ fn telemetry(info: &Dictionary, disk: &Dictionary, b: &Dictionary) -> Telemetry 
         model_number: text("ModelNumber").map(|m| m + &text("RegionInfo").unwrap_or_default()),
         screen_model: Some(name.clone()),
         marketing_name: Some(name),
+        color: text("DeviceEnclosureColor").and_then(|c| crate::models::iphone_color(&product, &c)).map(String::from),
         device_codename: (!product.is_empty()).then_some(product),
         firmware_version: text("BuildVersion"),
         meid_or_serial: text("SerialNumber"),
