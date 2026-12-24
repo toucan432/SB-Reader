@@ -1,6 +1,6 @@
 # Code signing policy
 
-**Status:** signing is being set up. Releases up to and including v5.9.0 are not code-signed.
+**Status:** signing is being set up. Releases up to and including v6.0.0 are not code-signed.
 Each release that is signed says so in its release notes.
 
 Signed releases use: Free code signing provided by [SignPath.io](https://signpath.io),
@@ -43,6 +43,9 @@ requested by the user or the person installing or operating it, except for the u
   See [GitHub's privacy statement](https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement).
 - **Installer:** if Microsoft Edge WebView2 is missing, the installer downloads it from Microsoft.
   Windows 11 already includes it. See [Microsoft's privacy statement](https://privacy.microsoft.com/privacystatement).
+- **Flashing:** only when you use the Flash tab. For an iPhone, SB-Reader looks up and downloads iOS from Apple and
+  sends Apple the chip details and chip number (ECID) of the iPhone, because Apple has to allow every install.
+  For a Galaxy, it asks Samsung's servers for the newest version for the phone's model and region, and downloads it.
 - **Phone data:** SB-Reader talks to the phone over USB, or over your local network if you use Wireless ADB.
   Reports, logs and CSV files stay on the PC, in the folder you choose.
 

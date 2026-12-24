@@ -24,9 +24,10 @@ SB-Reader runs locally. Reports, logs and CSV files stay in the folder you choos
 The optional update check asks GitHub for the latest SB-Reader release and sends no device
 data.
 
-Only when you use iPhone Restore, SB-Reader contacts Apple: it looks up and downloads the
+Only when you flash an iPhone, SB-Reader contacts Apple: it looks up and downloads the
 newest iOS from Apple's servers, and sends Apple the chip details and chip number (ECID)
-of the iPhone, because Apple has to allow every restore.
+of the iPhone, because Apple has to allow every restore. When you flash a Galaxy, it asks Samsung's
+servers for the newest version for the phone's model and region, and downloads it.
 
 ## samloader-rs
 

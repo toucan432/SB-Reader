@@ -5,7 +5,7 @@
 <h1 align="center">SB-Reader</h1>
 
 <p align="center">
-  Battery and power diagnostics for the repair bench. Samsung Galaxy and Google Pixel over USB or Wireless ADB, and iPhones with a Lightning port over USB.
+  Battery and power diagnostics, and flashing, for the repair bench. Samsung Galaxy and Google Pixel over USB or Wireless ADB, and iPhones with a Lightning port over USB.
 </p>
 
 <p align="center">
@@ -24,8 +24,8 @@
 
 A Windows 10 and 11 tool for phone repair technicians. Plug in an iPhone, or an Android phone with USB debugging on, and
 SB-Reader reads the OEM state of health, cycle count, capacity and first-use date, then starts live
-charging telemetry for checking ports, cables and adapters. It is read-only: nothing is installed on
-the phone, and nothing leaves the PC.
+charging telemetry for checking ports, cables and adapters. Reading a phone changes nothing on it, and the
+results stay on the PC. The **Flash** tab can also install the newest iOS or Samsung software.
 
 ## What it reads
 
@@ -35,16 +35,36 @@ the phone, and nothing leaves the PC.
 | **Live** | Power (W), current (mA), voltage and temperature every 1, 2 or 5 seconds, with peaks and averages |
 | **Performance** | Phone CPU load and memory use, plus an estimate of time to full or time left |
 | **Phone** | Model and model code, firmware, Android version, security patch, RAM and storage |
-| **Settings** | Font size (90 to 130%), font style, dark or light mode, 12 accent colors, auto-scan on connect |
+| **Settings** | Font size (90 to 130%), font style, dark or light mode, 12 accent colors, 10 backgrounds, auto-scan on connect |
 
 Every scan is saved as a text report per device, and one CSV per project collects a whole batch in a single sheet.
 
 **Save PDF** (Overview and Log tabs) makes a one-page battery report to print or hand to a customer. Add your
 shop name in **Settings > General** to show it at the top. The PDF leaves out the serial number.
 
+## Flashing
+
+Plug the phone in, open the **Flash** tab and click **Start Flash**. SB-Reader downloads the newest version from
+Apple or Samsung, checks it and installs it.
+
+- **iPhone (Lightning port):** keep the data, or erase everything. Up to four iPhones can be erased and flashed at once.
+- **Samsung Galaxy:** keeps the data, one phone at a time.
+
+Flashing is new in version 6 and has been tested on two phones so far, an iPhone 8 and a Galaxy S21 FE. Make a
+backup first: if a flash goes wrong halfway, erasing the phone can be the only repair. It does not remove
+Activation Lock, a Google account lock or a passcode.
+
+The **iPhone Backup** tab is still experimental and has not completed a backup on a test phone yet, so do not rely on it.
+
 ## Screenshots
 
 <table>
+  <tr>
+    <td colspan="2"><img src="docs/screenshots/flash.png" alt="Flash tab with a Galaxy S21 FE and an iPhone 8 ready to flash"></td>
+  </tr>
+  <tr>
+    <td colspan="2" align="center"><sub>Flash: the newest software for an iPhone or a Galaxy</sub></td>
+  </tr>
   <tr>
     <td><img src="docs/screenshots/live.png" alt="Live tab with power, current, temperature and voltage graphs"></td>
     <td><img src="docs/screenshots/performance.png" alt="Performance tab with CPU load and memory graphs"></td>
@@ -121,10 +141,10 @@ both installers attached.
 
 ## Code signing policy
 
-Releases up to v5.9.0 are not code-signed. Signing through the SignPath Foundation is being set up.
+Releases up to v6.0.0 are not code-signed. Signing through the SignPath Foundation is being set up.
 The [code signing policy](CODE_SIGNING_POLICY.md) covers what gets signed, who approves it, and privacy.
 
 ## License
 
-[MIT](LICENSE). iPhones are read with the open source `idevice` library (MIT). Windows installers include Google's Android Platform-Tools (`adb`),
+[MIT](LICENSE). iPhones are read with the open source `idevice` library (MIT), and Samsung phones are flashed with `samloader-rs` (Apache 2.0). Windows installers include Google's Android Platform-Tools (`adb`),
 which is under the Apache License 2.0. See [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).

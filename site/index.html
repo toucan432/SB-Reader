@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>SB-Reader: read battery health from iPhone, Samsung and Pixel phones</title>
-<meta name="description" content="Free Windows program that reads battery health, charge cycles and capacity from Samsung Galaxy, Google Pixel and Lightning iPhones, and graphs charging power while the phone is plugged in.">
+<meta name="description" content="Free Windows program that reads battery health, charge cycles and capacity from Samsung Galaxy, Google Pixel and Lightning iPhones, graphs charging power while the phone is plugged in, and can install the newest iOS or Samsung software.">
 <link rel="canonical" href="https://toucan432.github.io/SB-Reader/">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="SB-Reader">
@@ -13,7 +13,7 @@
 <meta property="og:description" content="Free Windows program. Plug in the phone and read its battery health, charge cycles and capacity.">
 <meta property="og:image" content="https://toucan432.github.io/SB-Reader/img/overview.png">
 <meta property="og:image:width" content="1422">
-<meta property="og:image:height" content="754">
+<meta property="og:image:height" content="620">
 <meta property="og:image:alt" content="SB-Reader Overview tab showing a Galaxy S25+ at 98% battery health">
 <meta name="twitter:card" content="summary_large_image">
 <meta name="color-scheme" content="light dark">
@@ -68,7 +68,7 @@
     p, li, dd, figcaption { text-wrap: pretty; }
 
     /* Links you tap on their own get a 44px target */
-    header { gap: 0 24px; padding: 14px 0 4px; }
+    header { gap: 0 14px; padding: 14px 0 4px; }
     .name { flex-basis: 100%; padding: 4px 0; }
     header > a { padding: 9px 0; }
 
@@ -99,6 +99,7 @@
   <div class="name"><img src="img/logo.png" width="28" height="28" alt="">SB-Reader</div>
   <a href="#setup">Install</a>
   <a href="#compatibility">Phones</a>
+  <a href="#flash">Flashing</a>
   <a href="#faq">Problems</a>
   <a href="https://github.com/toucan432/SB-Reader">GitHub</a>
 </header>
@@ -107,15 +108,15 @@
   <div class="intro">
     <h1>SB-Reader reads the battery health and charge cycles of an iPhone, Samsung or Pixel.</h1>
     <p>It is a free Windows program. Plug the phone in with a USB cable and it shows the health percentage, cycle count and capacity. While the phone stays plugged in, it graphs how much power is going in.</p>
-    <p>Nothing gets installed on the phone.</p>
+    <p>Reading a phone changes nothing on it. If you want, SB-Reader can also <a href="#flash">install the newest software</a> on an iPhone or a Galaxy.</p>
     <div class="get">
       <a class="main" id="dl" href="https://github.com/toucan432/SB-Reader/releases/latest">Download for Windows</a>
       <span><span id="ver">Latest version</span>, for Windows 10 and 11. <a id="notes" href="https://github.com/toucan432/SB-Reader/releases/latest">What changed</a></span>
     </div>
     <figure>
       <a href="img/overview.png"><picture>
-        <source media="(max-width: 760px)" srcset="img/overview-phone.png" width="1116" height="1008">
-        <img src="img/overview.png" width="1422" height="754" fetchpriority="high" alt="The Overview tab with a Galaxy S25+ connected: 98% battery health, 490.46 charge cycles, 4815 mAh, 4.294 V and 25.0 degrees">
+        <source media="(max-width: 760px)" srcset="img/overview-phone.png" width="1208" height="1048">
+        <img src="img/overview.png" width="1422" height="620" fetchpriority="high" alt="The Overview tab with a picture of the connected Galaxy S25+: 98% battery health, 490.46 charge cycles, 4815 mAh, 4.294 V and 25.0 degrees">
       </picture></a>
       <figcaption>A Galaxy S25+ after 490 charge cycles.</figcaption>
     </figure>
@@ -149,6 +150,24 @@
         <figcaption>This phone was already full, so power sits near zero. <a class="full" href="img/live.png">Whole window</a></figcaption>
       </figure>
       <p>There is also a <a href="img/performance.png">Performance tab</a> for CPU load, memory and time until full.</p>
+    </div>
+  </section>
+
+  <section id="flash">
+    <h2>Flashing</h2>
+    <div>
+      <p>Plug the phone in, open the Flash tab and click <b>Start Flash</b>. SB-Reader downloads the newest version from Apple or Samsung, checks it and installs it, with a progress bar for each step.</p>
+      <figure>
+        <a href="img/flash.png"><picture>
+          <source media="(max-width: 760px)" srcset="img/flash-phone.png" width="1110" height="758">
+          <img src="img/flash.png" width="1422" height="490" loading="lazy" alt="The Flash tab with a Galaxy S21 FE and an iPhone 8, each with its own Start Flash button">
+        </picture></a>
+        <figcaption>The Flash tab. On an iPhone you choose between keeping the data and erasing everything.</figcaption>
+      </figure>
+      <p><b>iPhone:</b> keep the data, or erase everything. Up to four iPhones can be erased and flashed at once.</p>
+      <p><b>Samsung Galaxy:</b> keeps the data, one phone at a time.</p>
+      <p>Flashing is new in version 6 and has been tested on two phones so far, an iPhone 8 and a Galaxy S21 FE. Make a backup first. If a flash goes wrong halfway, erasing the phone can be the only repair.</p>
+      <p>It does not remove Activation Lock, a Google account lock or a passcode.</p>
     </div>
   </section>
 
@@ -199,6 +218,8 @@
         <dd>Unlock it and accept <b>Allow USB debugging?</b> If that never appears, tap <b>Revoke USB debugging authorizations</b> in Developer options and plug it in again.</dd>
         <dt id="faq-verify">Windows warns about the installer</dt>
         <dd>It isn't code-signed yet. Signing through the SignPath Foundation is being set up, see the <a href="https://github.com/toucan432/SB-Reader/blob/main/CODE_SIGNING_POLICY.md">code signing policy</a>. Until then you can run <code>Get-FileHash</code> on the file in PowerShell and compare it with the SHA-256 in the release notes.</dd>
+        <dt>Is anything sent over the internet?</dt>
+        <dd>Not when you read a phone. Flashing contacts Apple or Samsung, see the <a href="https://github.com/toucan432/SB-Reader/blob/main/CODE_SIGNING_POLICY.md#privacy-policy">privacy policy</a>.</dd>
         <dt>Updating</dt>
         <dd>SB-Reader checks GitHub when it starts and offers the new version. You can turn that off in Settings.</dd>
       </dl>
